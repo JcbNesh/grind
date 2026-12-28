@@ -1,0 +1,13 @@
+{
+  "name": "grind",
+  "private": true,
+  "type": "module",
+  "description": "The VS Code extension and browser helper of jcbnesh.com/grind",
+  "homepage": "https://jcbnesh.com/grind",
+  "repository": { "type": "git", "url": "https://github.com/JcbNesh/grind" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build-vscode.mjs",
+    "test": "node --test scripts/test-vscode.mjs"
+  }
+}

@@ -1,0 +1,203 @@
+{
+  "name": "grind-codeforces-leetcode",
+  "displayName": "Grind for Codeforces & LeetCode",
+  "description": "Solve Codeforces and LeetCode problems, contests and rooms from jcbnesh.com/grind in VS Code: statement, tests and submit.",
+  "version": "0.8.1",
+  "publisher": "jcbnesh",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#161826",
+    "theme": "dark"
+  },
+  "homepage": "https://jcbnesh.com/grind/setup#vscode",
+  "keywords": [
+    "codeforces",
+    "leetcode",
+    "competitive programming",
+    "contest",
+    "algorithms"
+  ],
+  "pricing": "Free",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JcbNesh/grind"
+  },
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Education"
+  ],
+  "type": "module",
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onUri"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "grind",
+          "title": "Grind",
+          "icon": "media/icon.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "grindTests",
+          "title": "Grind tests",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "grind": [
+        {
+          "type": "webview",
+          "id": "grind.problem",
+          "name": "Problem",
+          "icon": "media/icon.svg"
+        }
+      ],
+      "grindTests": [
+        {
+          "type": "webview",
+          "id": "grind.tests",
+          "name": "Tests",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "grind.run",
+        "title": "Run tests",
+        "category": "Grind",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "grind.submit",
+        "title": "Submit",
+        "category": "Grind",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "grind.chooseFolder",
+        "title": "Choose the Grind folder",
+        "category": "Grind"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "grind.run",
+          "group": "navigation@1",
+          "when": "grind.isProblem"
+        },
+        {
+          "command": "grind.submit",
+          "group": "navigation@2",
+          "when": "grind.isProblem"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "grind.run",
+          "when": "grind.hasProblem"
+        },
+        {
+          "command": "grind.submit",
+          "when": "grind.hasProblem"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "grind.run",
+        "key": "ctrl+alt+r",
+        "when": "grind.hasProblem"
+      },
+      {
+        "command": "grind.submit",
+        "key": "ctrl+alt+s",
+        "when": "grind.hasProblem"
+      },
+      {
+        "command": "grind.submit",
+        "key": "ctrl+enter",
+        "when": "grind.isProblem && editorTextFocus && !editorReadonly && !inChat && !inlineChatFocused"
+      }
+    ],
+    "configuration": {
+      "title": "Grind",
+      "properties": {
+        "grind.folder": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Where problem folders are made. Asked for the first time you open a problem."
+        },
+        "grind.python": {
+          "type": "string",
+          "default": "python",
+          "scope": "machine",
+          "description": "The Python that runs your tests."
+        },
+        "grind.cpp": {
+          "type": "string",
+          "default": "g++",
+          "scope": "machine",
+          "description": "The C++ compiler (GCC) that builds your .cpp files for tests."
+        },
+        "grind.kotlin": {
+          "type": "string",
+          "default": "kotlinc",
+          "scope": "machine",
+          "description": "The Kotlin compiler for your .kt files: kotlinc, or the full path of kotlinc.bat. Needs Java too."
+        },
+        "grind.fontSize": {
+          "type": "number",
+          "default": 15,
+          "minimum": 10,
+          "maximum": 32,
+          "description": "Text size of the statement and tests, in pixels. A− and A+ in the panels change it."
+        },
+        "grind.submitAs": {
+          "type": "string",
+          "enum": [
+            "pypy",
+            "python"
+          ],
+          "enumDescriptions": [
+            "PyPy 3 (faster)",
+            "Python 3"
+          ],
+          "default": "pypy",
+          "description": "The compiler Codeforces uses for your .py files."
+        },
+        "grind.browser": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path of the Chrome that has the Grind helper. Empty: the usual place."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "files.exclude": {
+        "**/.grind": true
+      }
+    }
+  },
+  "bugs": {
+    "url": "https://github.com/JcbNesh/grind/issues"
+  }
+}

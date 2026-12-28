@@ -1,0 +1,44 @@
+# Grind for Codeforces & LeetCode
+
+Solve problems from [jcbnesh.com/grind](https://jcbnesh.com/grind) in VS Code: the statement on the left, your code in the middle, tests below it.
+
+![A problem open in VS Code](https://jcbnesh.com/grind-vscode.png)
+
+This extension works together with that site and a small browser helper. It does nothing on its own.
+
+## Set up, once
+
+1. Follow the steps on [jcbnesh.com/grind/setup](https://jcbnesh.com/grind/setup). They add the Grind helper (a Tampermonkey script, 2.6.0 or newer) to Chrome.
+2. Log in to codeforces.com or leetcode.com in the same Chrome.
+
+## Use
+
+1. On the site, open a problem, contest or room, press **VS Code** and choose a language. A problem gives one file; a contest or room gives one for each of its problems.
+2. Write the solution and press **Run tests** (Ctrl+Alt+R). You can add tests of your own.
+3. Press **Submit** (Ctrl+Enter in the code, or Ctrl+Alt+S). The verdict shows up here, and your accepted code on the site.
+
+**Submit sends your code at once, without asking.** In a live round a wrong answer can cost a penalty.
+
+|  | Codeforces | LeetCode |
+|---|---|---|
+| Languages | Python, C++, Kotlin | Python, C++, Kotlin, JavaScript, TypeScript |
+| Tests run | on your computer | on LeetCode |
+| Tests need | Python, `g++`, or `kotlinc` with Java | a Grind tab open in Chrome |
+| Submit | a small Codeforces window opens in the corner and closes by itself | in the background; without a Grind tab, in such a small window |
+
+## Contests
+
+- Press **VS Code** on the page of a contest that has not started: VS Code counts down and opens the problems when they are out. Keep the page open.
+- During a round, Submit goes into the round. The time left and the problems you solved are above the statement.
+- On Codeforces, "Pretests passed" is not final: the system tests come after the round.
+- Contest rules are yours to follow, also for AI suggestions in your editor.
+
+## Your files and your login
+
+- Opening a problem again never overwrites a file. Choosing another language makes a second file.
+- A `template.py`, `template.cpp` or `template.kt` in your Grind folder becomes the start of every new Codeforces file.
+- Your logins stay in your browser. The extension talks only to the helper, on this computer (127.0.0.1), and asks Codeforces' public API for a verdict that takes long.
+
+Made and tested on Windows. On macOS and Linux it is untested, and you close the Codeforces window yourself.
+
+Not affiliated with Codeforces or LeetCode. [Source and issues](https://github.com/JcbNesh/grind)

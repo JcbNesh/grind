@@ -1,0 +1,270 @@
+body {
+  padding: 0;
+  color: var(--vscode-foreground);
+  font: var(--vscode-font-weight) 15px/1.55 var(--vscode-font-family);
+}
+main {
+  padding: 10px 14px 28px;
+}
+button,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 4px;
+  padding: 3px 11px;
+  color: var(--vscode-button-secondaryForeground);
+  background: var(--vscode-button-secondaryBackground);
+}
+button:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+button.primary {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+button.primary:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+button.link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--vscode-textLink-foreground);
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+select,
+textarea {
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 4px;
+}
+select {
+  padding: 3px 6px;
+  color: var(--vscode-dropdown-foreground);
+  background: var(--vscode-dropdown-background);
+  border-color: var(--vscode-dropdown-border, transparent);
+}
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: 6px 8px;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.95em;
+  resize: vertical;
+}
+.muted {
+  color: var(--vscode-descriptionForeground);
+}
+.ok {
+  color: #4ade80;
+}
+/* That green is too pale on a light theme. */
+.vscode-light .ok,
+.vscode-high-contrast-light .ok {
+  color: #15803d;
+}
+.bad {
+  color: var(--vscode-errorForeground);
+}
+pre {
+  margin: 0;
+  padding: 7px 10px;
+  overflow: auto;
+  max-height: 260px;
+  white-space: pre;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.95em;
+  line-height: 1.45;
+  background: var(--vscode-textCodeBlock-background);
+  border-radius: 4px;
+}
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -14px 6px;
+  padding: 8px 14px;
+  background: var(--vscode-panel-background);
+}
+.bar .status {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.top .muted {
+  flex: 1;
+  min-width: 0;
+}
+.clock {
+  font-variant-numeric: tabular-nums;
+}
+.top button {
+  padding: 1px 8px;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 14px;
+}
+.tabs button {
+  padding: 2px 9px;
+}
+.tabs button[aria-current="true"] {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+h1 {
+  margin: 0;
+  font-size: 1.45em;
+  font-weight: 500;
+  line-height: 1.3;
+}
+h2 {
+  margin: 20px 0 6px;
+  font-size: 1.08em;
+  font-weight: 600;
+}
+.statement p {
+  margin: 0 0 10px;
+}
+.statement img {
+  max-width: 100%;
+  background: #fff;
+  border-radius: 4px;
+}
+.statement pre {
+  white-space: pre-wrap;
+}
+.statement table {
+  border-collapse: collapse;
+}
+.statement td,
+.statement th {
+  border: 1px solid var(--vscode-widget-border, currentColor);
+  padding: 2px 8px;
+}
+.statement {
+  overflow-wrap: break-word;
+}
+.sample {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.cap {
+  margin: 0 0 3px;
+  font-size: 0.9em;
+}
+
+.case {
+  border-top: 1px solid var(--vscode-panel-border, transparent);
+  padding: 6px 0;
+}
+.case summary {
+  cursor: pointer;
+}
+.case summary > span {
+  margin-left: 8px;
+}
+.cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin: 8px 0 6px;
+}
+.add {
+  margin-top: 12px;
+}
+
+/* A statement's own styles, as on the site. */
+.st-b {
+  font-weight: 600;
+}
+.st-i {
+  font-style: italic;
+}
+.st-u {
+  text-decoration: underline;
+}
+.st-s {
+  text-decoration: line-through;
+}
+.st-sc {
+  font-variant: small-caps;
+}
+.st-tt,
+.statement code {
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.95em;
+}
+.st-small,
+.st-foot {
+  font-size: 0.87em;
+}
+.st-foot {
+  margin-top: 0.75em;
+}
+.st-large {
+  font-size: 1.2em;
+}
+.st-center {
+  text-align: center;
+}
+.st-epigraph {
+  margin-left: auto;
+  width: fit-content;
+  max-width: 60%;
+}
+.st-math {
+  font-family: "Cambria Math", "Times New Roman", serif;
+  font-size: 1.08em;
+}
+.statement math {
+  /* Fonts that can stretch brackets and sums. */
+  font-family: "Cambria Math", "STIX Two Math", math;
+  font-size: 1.12em;
+}
+.st-display {
+  display: block;
+  overflow-x: auto;
+}
+.line {
+  display: block;
+  margin: 0 -10px;
+  padding: 0 10px;
+}
+.st-case {
+  background: color-mix(in srgb, var(--vscode-foreground) 9%, transparent);
+}
+.statement img.st-formula {
+  vertical-align: middle;
+}
+.lc-block {
+  border-left: 2px solid var(--vscode-widget-border, currentColor);
+  padding-left: 1em;
+}

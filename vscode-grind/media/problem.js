@@ -54,14 +54,14 @@ function show({ title, problem, problems, statement, ends, fontSize }) {
   document.body.style.fontSize = `${fontSize}px`;
   until = ends;
   tick();
-  const lc = problem.site === "lc";
+  const site = { lc: "LeetCode", eo: "Eolymp" }[problem.site] ?? "Codeforces";
   const oneRound = problems.every(
     (p) => p.contestId && p.contestId === problems[0].contestId,
   );
   const tabs = el("nav", { className: "tabs", ariaLabel: "Problems" });
   for (const p of problems) {
     const b = el("button", {
-      textContent: p.site === "lc" ? p.number : oneRound ? p.index : p.id,
+      textContent: p.site ? p.number : oneRound ? p.index : p.id,
       title: p.name,
       onclick: () => vscode.postMessage({ open: p.id }),
     });
@@ -125,7 +125,7 @@ function show({ title, problem, problems, statement, ends, fontSize }) {
     ),
     problems.length > 1 ? tabs : "",
     el("h1", {
-      textContent: `${lc ? problem.number : problem.index}. ${problem.name}`,
+      textContent: `${problem.number ?? problem.index}. ${problem.name}`,
     }),
     el(
       "p",
@@ -133,7 +133,7 @@ function show({ title, problem, problems, statement, ends, fontSize }) {
       limits.length ? `${limits.join(", ")} · ` : "",
       el("button", {
         className: "link",
-        textContent: lc ? "Open on LeetCode" : "Open on Codeforces",
+        textContent: `Open on ${site}`,
         onclick: () => vscode.postMessage({ link: true }),
       }),
     ),

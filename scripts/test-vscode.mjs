@@ -15,7 +15,12 @@ import path from "node:path";
 import { after, test } from "node:test";
 
 import { openBridge } from "../vscode-grind/bridge.js";
-import { leetCode, readRun, readVerdict } from "../vscode-grind/leetcode.js";
+import {
+  leetCode,
+  readEolympVerdict,
+  readRun,
+  readVerdict,
+} from "../vscode-grind/leetcode.js";
 import {
   apiVerdict,
   countdown,
@@ -463,6 +468,67 @@ test("a submission without a Grind tab gets a window, a run does not", async () 
   assert.deepEqual(await lc.ask({ type: "lcSubmit" }), { tab: "lcSubmit" });
   assert.equal(windows, 1, "an open tab is used silently");
   stop();
+  lc.close();
+});
+
+const eolymp = (id, number, more = {}) => ({
+  site: "eo",
+  id: `eo${id}`,
+  number: String(number),
+  name: "Compliments",
+  ...more,
+});
+
+test("Eolymp problems: the page's number in the name, a program to write", async () => {
+  const s = readSet({
+    title: "Mixed",
+    lang: "kotlin",
+    problems: [
+      eolymp(66629, 2602, { solved: true }),
+      eolymp("1/..", 1),
+      eolymp(3, "../3"),
+      p(1, "A", "x"),
+    ],
+  });
+  assert.deepEqual(
+    s.problems.map((x) => x.id),
+    ["eo66629", "1A"],
+  );
+  const { file } = await createSet(path.join(root, "eolymp"), s);
+  assert.equal(path.basename(file), "2602 - Compliments.kt");
+  assert.match(await readFile(file, "utf8"), /^fun main/);
+  const found = await findProblem(file);
+  assert.deepEqual(
+    [found.problem.site, found.problem.id, found.problem.solved],
+    ["eo", "eo66629", true],
+  );
+});
+
+test("Eolymp's verdicts, and its small window", async () => {
+  const say = (status, verdict = "", score = "") => {
+    const v = readEolympVerdict({ status, verdict, score });
+    return [v.tone, v.text];
+  };
+  assert.deepEqual(say("COMPLETE", "ACCEPTED"), ["ok", "Accepted"]);
+  assert.deepEqual(say("COMPLETE", "CPU_EXHAUSTED", "40 of 100 points"), [
+    "bad",
+    "Time limit exceeded, 40 of 100 points",
+  ]);
+  assert.deepEqual(say("ERROR"), ["bad", "Compilation error"]);
+  assert.equal(say("TESTING")[0], "info");
+  const asked = [];
+  const lc = leetCode({
+    key: "f".repeat(32),
+    port: 0,
+    connect: 150,
+    settle: 60,
+    openWindow: (id, type) => {
+      asked.push(type);
+      return () => {};
+    },
+  });
+  await assert.rejects(lc.ask({ type: "eoSubmit" }), /No Grind tab/);
+  assert.deepEqual(asked, ["eoSubmit"]);
   lc.close();
 });
 

@@ -13,7 +13,7 @@ const WINDOWS = process.platform === "win32";
 /**
  * One entry per language, by file extension. A new language is one more entry:
  * the programs it needs, how to build it (if it is built) and run it, and what
- * the helper calls it on Codeforces. `id` is the page's name for it.
+ * the helper calls it on Codeforces and Eolymp. `id` is the page's name for it.
  */
 export const LANGS = {
   ".py": {
@@ -24,6 +24,8 @@ export const LANGS = {
     install: "winget install Python.Python.3.13",
     run: (tools, file) => [tools.python, ["-X", "utf8", file]],
     submitAs: (settings) => (settings.submitAs === "python" ? "python" : "pypy"),
+    eolymp: (settings) =>
+      settings.submitAs === "python" ? "python:3.13-python" : "python:3.11-pypy",
     // LeetCode's names for it; its Pandas problems take only the second.
     leetcode: ["python3", "pythondata"],
   },
@@ -46,6 +48,7 @@ export const LANGS = {
     }),
     run: (tools, file, dir) => [path.join(dir, "main.exe"), []],
     submitAs: () => "cpp",
+    eolymp: () => "cpp:23-gnu14",
     leetcode: ["cpp"],
   },
   ".kt": {
@@ -66,6 +69,7 @@ export const LANGS = {
     }),
     run: (tools) => [tools.java, ["-Xss64m", "-jar", "main.jar"]],
     submitAs: () => "kotlin",
+    eolymp: () => "kotlin:2.4",
     leetcode: ["kotlin"],
   },
   // On LeetCode only.
@@ -95,6 +99,7 @@ export function safeName(name, fallback = "Untitled") {
 }
 
 const ID = /^\d{1,6}[A-Z]\d?$/;
+const EOLYMP_ID = /^eo\d{1,7}$/;
 const SLUG = /^[a-z0-9-]{1,120}$/;
 const text = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 
@@ -135,6 +140,21 @@ function readLeetCode(p) {
   return extsOf(problem).length ? problem : null;
 }
 
+/**
+ * An Eolymp problem is a whole program, as on Codeforces. `id` is what its API calls
+ * it, `number` what its pages do; the two can differ.
+ */
+function readEolymp(p) {
+  if (!EOLYMP_ID.test(p.id ?? "") || !/^\d{1,7}$/.test(p.number ?? "")) return null;
+  return {
+    id: p.id,
+    site: "eo",
+    number: p.number,
+    name: text(p.name, 200),
+    solved: p.solved === true,
+  };
+}
+
 /** What a new file starts with; on LeetCode its own starter code. */
 export function starterOf(problem, ext) {
   if (problem.site !== "lc") return LANGS[ext].template;
@@ -148,9 +168,9 @@ export function starterOf(problem, ext) {
 export function readSet(body) {
   const problems = [];
   for (const p of Array.isArray(body?.problems) ? body.problems.slice(0, 60) : []) {
-    if (p?.site === "lc") {
-      const lc = readLeetCode(p);
-      if (lc && !problems.some((x) => x.id === lc.id)) problems.push(lc);
+    if (p?.site === "lc" || p?.site === "eo") {
+      const read = p.site === "lc" ? readLeetCode(p) : readEolymp(p);
+      if (read && !problems.some((x) => x.id === read.id)) problems.push(read);
       continue;
     }
     const id = `${p?.contestId}${p?.index}`;
@@ -252,12 +272,14 @@ export async function createSet(root, set) {
   const known = (await readJson(setFile(dir)))?.problems ?? [];
   const oneRound =
     !single &&
-    [...known, ...set.problems].every((p) => p.contestId === set.problems[0].contestId);
+    [...known, ...set.problems].every(
+      (p) => p.contestId && p.contestId === set.problems[0].contestId,
+    );
   const problems = [...known];
   for (const p of set.problems) {
     let entry = problems.find((x) => x.id === p.id);
     if (!entry) {
-      const number = p.site === "lc" ? p.number : oneRound ? p.index : p.id;
+      const number = p.site ? p.number : oneRound ? p.index : p.id;
       const file = `${safeName(`${number} - ${p.name}`)}${ext}`;
       problems.push((entry = { ...p, file }));
     }

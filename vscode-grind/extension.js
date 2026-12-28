@@ -36,12 +36,14 @@ import {
   switchLanguage,
   verdictText,
 } from "./core.js";
-import { leetCode, readRun, readVerdict } from "./leetcode.js";
+import { leetCode, readEolympVerdict, readRun, readVerdict } from "./leetcode.js";
 import { View } from "./views.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HELPER = "2.6.0";
+const EOLYMP_HELPER = "2.7.0";
 const isLc = (p) => p.problem.site === "lc";
+const isEo = (p) => p.problem.site === "eo";
 const settings = () => vscode.workspace.getConfiguration("grind");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const message = (e) => (e instanceof Error ? e.message : String(e));
@@ -106,7 +108,7 @@ function drawTests() {
   testsView.post({
     id: keyOf(shown),
     name: `${problem.index ?? problem.number}. ${problem.name}`,
-    site: isLc(shown) ? "lc" : "cf",
+    site: problem.site ?? "cf",
     params: shown.statement?.params ?? [],
     note: shown.statement?.note ?? "",
     loaded: Boolean(shown.statement),
@@ -147,7 +149,7 @@ async function follow(editor) {
   if (!found) return;
   shown = found;
   // From now on a Grind tab can find this window.
-  if (isLc(found)) leetcode.listen().catch(() => {});
+  if (isLc(found) || isEo(found)) leetcode.listen().catch(() => {});
   vscode.commands.executeCommand("setContext", "grind.hasProblem", true);
   draw();
 }
@@ -408,6 +410,27 @@ async function submitToLeetCode(p, code, say) {
   }
 }
 
+/** Through a Grind tab, like LeetCode: Eolymp takes submissions without a page. */
+async function submitToEolymp(p, code, say) {
+  say("info", "Eolymp is judging…", true);
+  const r = await leetcode
+    .ask({
+      type: "eoSubmit",
+      problem: p.problem.id.slice(2),
+      lang: langOf(p.file).eolymp({ submitAs: settings().get("submitAs") }),
+      code,
+    })
+    .catch((e) => {
+      if (message(e) !== "Unknown work.") throw e;
+      throw new Error(
+        `Eolymp needs Grind helper ${EOLYMP_HELPER} or newer. Update it, then reload the Grind tab.`,
+      );
+    });
+  const v = readEolympVerdict(r);
+  say(v.tone, v.text);
+  if (v.tone === "ok") await accepted(p);
+}
+
 /** Ticks the problem, on whatever is on screen. */
 async function accepted(p) {
   await markSolved(p.dir, p.problem.id);
@@ -565,8 +588,10 @@ async function submit() {
   const starter = starterOf(p.problem, path.extname(p.file).toLowerCase());
   if (!code.trim() || code.replace(/\r/g, "") === starter)
     return say("bad", "There is no code to submit yet.");
-  if (isLc(p))
-    return submitToLeetCode(p, code, say).catch((e) => say("bad", message(e)));
+  if (isLc(p) || isEo(p))
+    return (isLc(p) ? submitToLeetCode : submitToEolymp)(p, code, say).catch((e) =>
+      say("bad", message(e)),
+    );
 
   const token = randomBytes(16).toString("hex");
   const title = `Grind submit ${token.slice(0, 8)}`;
@@ -655,10 +680,11 @@ export function activate(ctx) {
   }
   leetcode = leetCode({
     key,
-    openWindow: (id) => {
+    openWindow: (id, type) => {
       const title = `Grind submit ${id}`;
-      watchForWindow(title, "leetcode.com_/robots.txt").then(() =>
-        openWindow(`https://leetcode.com/robots.txt#grind-submit=${id}`),
+      const site = type === "eoSubmit" ? "eolymp.com" : "leetcode.com";
+      watchForWindow(title, `${site}_/robots.txt`).then(() =>
+        openWindow(`https://${site}/robots.txt#grind-submit=${id}`),
       );
       // It closes by itself; this is for one that could not.
       return () => setTimeout(() => moveWindow(title, "close"), 1500);
@@ -685,12 +711,14 @@ export function activate(ctx) {
           },
         );
       if (m.link && shown) {
-        const { contestId, index, slug } = shown.problem;
+        const { contestId, index, slug, number } = shown.problem;
         await vscode.env.openExternal(
           vscode.Uri.parse(
             isLc(shown)
               ? `https://leetcode.com/problems/${slug}/`
-              : `https://codeforces.com/contest/${contestId}/problem/${index}`,
+              : isEo(shown)
+                ? `https://eolymp.com/problems/${number}`
+                : `https://codeforces.com/contest/${contestId}/problem/${index}`,
           ),
         );
       }

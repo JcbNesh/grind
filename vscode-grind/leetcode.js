@@ -1,9 +1,10 @@
 /**
- * Run and Submit on LeetCode. Its judge calls your function, knows the expected
- * answers and takes every language, so nothing runs on this computer.
+ * Run and Submit on LeetCode, and Submit on Eolymp. LeetCode's judge calls your
+ * function, knows the expected answers and takes every language, so nothing runs on
+ * this computer. Eolymp's problems are whole programs, tested here as Codeforces' are.
  *
  * Only your own browser is logged in there. The Grind helper in an open Grind
- * tab asks this extension for work every second, sends it to LeetCode and brings
+ * tab asks this extension for work every second, sends it to the site and brings
  * the answer back; no window opens for it. Only a submission without such a tab
  * gets a small window of its own. The browser and VS Code know each other by a
  * key that was handed over when you pressed VS Code on the page.
@@ -17,8 +18,10 @@ import { openBridge } from "./bridge.js";
 
 /** Where the helper looks for work. One for all VS Code windows. */
 export const WORK_PORT = 41881;
-const HELPER = "2.6.0";
+const HELPER = "2.7.0";
 const NOBODY = `No Grind tab is connected. Open jcbnesh.com/grind in Chrome, or click its tab, and try again (helper ${HELPER} or newer).`;
+
+const siteOf = (work) => (work.type === "eoSubmit" ? "Eolymp" : "LeetCode");
 
 /**
  * `openWindow` shows a window that submits once; it returns how to close it. The
@@ -96,7 +99,7 @@ export function leetCode({
       const job = { id, work, turn: 0, taken: false };
       job.done = finish(resolve);
       job.fail = finish(reject);
-      const spare = work.type === "lcSubmit" ? openWindow : null;
+      const spare = /Submit$/.test(work.type) ? openWindow : null;
       const alone = setTimeout(
         () => job.taken || job.fail(new Error(NOBODY)),
         spare ? connect * 2 : connect,
@@ -107,12 +110,12 @@ export function leetCode({
       const patience = there ? settle : settle - (Date.now() - opened);
       const help = setTimeout(
         () => {
-          if (spare && !job.taken) closeWindow = spare(id.slice(0, 8));
+          if (spare && !job.taken) closeWindow = spare(id.slice(0, 8), work.type);
         },
         Math.max(0, patience),
       );
       const late = setTimeout(
-        () => job.fail(new Error("LeetCode did not answer in time. Try again.")),
+        () => job.fail(new Error(`${siteOf(work)} did not answer in time. Try again.`)),
         judge,
       );
       jobs.set(id, job);
@@ -196,6 +199,27 @@ export function readRun(r, count) {
       ms: null,
     };
   });
+}
+
+const EOLYMP = {
+  ACCEPTED: "Accepted",
+  WRONG_ANSWER: "Wrong answer",
+  TIME_LIMIT_EXCEEDED: "Time limit exceeded",
+  CPU_EXHAUSTED: "Time limit exceeded",
+  MEMORY_OVERFLOW: "Memory limit exceeded",
+  RUNTIME_ERROR: "Runtime error",
+};
+
+/** Eolymp's verdict in one line; it does not say which test failed. */
+export function readEolympVerdict({ status, verdict, score }) {
+  if (verdict === "ACCEPTED") return { tone: "ok", text: "Accepted" };
+  if (status === "ERROR") return { tone: "bad", text: "Compilation error" };
+  if (status === "FAILURE")
+    return { tone: "bad", text: "Eolymp could not judge it. Submit again." };
+  if (!verdict)
+    return { tone: "info", text: "Still judging. See Eolymp for the verdict." };
+  const name = EOLYMP[verdict] ?? String(verdict).replace(/_/g, " ").toLowerCase();
+  return { tone: "bad", text: score ? `${name}, ${score}` : name };
 }
 
 /** The verdict in one line, and the test that failed or the compiler's words. */

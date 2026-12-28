@@ -1,21 +1,26 @@
 // ==UserScript==
 // @name         Grind helper (jcbnesh.com)
 // @namespace    https://jcbnesh.com/grind
-// @version      2.6.1
-// @description  Lets jcbnesh.com/grind read Codeforces and LeetCode problems, run and submit your code, from your own logged-in browser. Your login never leaves this browser.
+// @version      2.7.0
+// @description  Lets jcbnesh.com/grind read Codeforces, LeetCode and Eolymp problems, run and submit your code, from your own logged-in browser. Your login never leaves this browser.
 // @author       jcbnesh
 // @match        https://jcbnesh.com/grind*
 // @match        http://localhost:3000/grind*
 // @match        https://codeforces.com/*
 // @match        https://leetcode.com/*
+// @match        https://eolymp.com/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setValue
 // @grant        GM_getValue
 // @grant        GM_deleteValue
 // @grant        GM_openInTab
+// @grant        GM_cookie
 // @grant        unsafeWindow
 // @connect      codeforces.com
 // @connect      leetcode.com
+// @connect      eolymp.com
+// @connect      api.eolymp.com
+// @connect      eolympusercontent.com
 // @connect      127.0.0.1
 // @run-at       document-start
 // ==/UserScript==
@@ -40,6 +45,10 @@
  * computer only (127.0.0.1) while something is being handed over, and every
  * request carries a one-time code that VS Code and this browser agreed on.
  *
+ * Eolymp takes submissions through its own API, signed with the login your browser
+ * already has on eolymp.com. The script reads that login only when you submit or when
+ * the page asks who you are, sends it to api.eolymp.com alone, and never stores it.
+ *
  * Your Codeforces cookies are used by the browser as usual and are never read,
  * stored or sent anywhere else. Stored (in Tampermonkey's own storage, on this
  * computer): the one pending submission, deleted once it is sent, and the code
@@ -47,7 +56,7 @@
  */
 (function () {
   "use strict";
-  const VERSION = "2.6.1";
+  const VERSION = "2.7.0";
   const CF = "https://codeforces.com";
   const PENDING = "grind-pending-submit";
   const CODES = "grind-own-codes";
@@ -97,6 +106,12 @@
 
   const LC = "https://leetcode.com";
   const LC_CSRF = "grind-lc-csrf";
+  const EO = "https://eolymp.com";
+  const EO_API = "https://api.eolymp.com/spaces/00000000-0000-0000-0000-000000000000";
+  const EO_LOGIN = "grind-eo-login";
+  const EO_ASK = "grind-eo-ask";
+  const EO_SIGN_IN = "Log in to eolymp.com in this browser first, then try again.";
+  let eoToken = ""; // in this page's memory only
 
   /* ===================== on leetcode.com ===================== */
 
@@ -113,12 +128,12 @@
     }
     // No Grind tab is open, so VS Code opened this small window to submit once.
     const link = /^#grind-submit=([a-f0-9]{8})$/.exec(location.hash);
-    if (link) submitForVsCode("Grind submit " + link[1]);
+    if (link) submitForVsCode("Grind submit " + link[1], "LeetCode");
     return;
   }
 
-  /** The page itself is of no use here; it is the lightest one LeetCode has. */
-  async function submitForVsCode(title) {
+  /** The page itself is of no use here; it is the lightest one the site has. */
+  async function submitForVsCode(title, site) {
     function show(text) {
       document.title = title; // VS Code finds the window by it
       if (!document.body) return;
@@ -126,13 +141,55 @@
       document.body.textContent = text;
     }
     show("");
-    document.addEventListener("DOMContentLoaded", function () { show("Submitting to LeetCode…"); });
+    document.addEventListener("DOMContentLoaded", function () { show("Submitting to " + site + "…"); });
     try {
       for (const started = Date.now(); Date.now() - started < 20000; await sleep(400)) {
         if (await askForWork(GM_getValue(WORK_KEY, ""))) break;
       }
     } catch (e) {} // VS Code is gone
     window.close();
+  }
+
+  /* ===================== on eolymp.com ===================== */
+
+  // Only for browsers whose Tampermonkey cannot read cookies itself: the Grind page
+  // opened this tab in the background to learn the login ("#grind-login=<code>"). It
+  // is handed over once, and the Grind page deletes it as soon as it has it.
+  if (location.hostname === "eolymp.com") {
+    // As on leetcode.com: a small window VS Code opened to submit once.
+    const link = /^#grind-submit=([a-f0-9]{8})$/.exec(location.hash);
+    if (link) {
+      eoToken = cookieValue("access_token");
+      submitForVsCode("Grind submit " + link[1], "Eolymp");
+      return;
+    }
+    const ask = /^#grind-login=([a-z0-9]{8,40})$/.exec(location.hash);
+    if (!ask) return;
+    const old = GM_getValue(EO_ASK, null);
+    (async function () {
+      // An expired login is renewed by Eolymp's own page, a moment after it loads.
+      for (const started = Date.now(); Date.now() - started < 12000; await sleep(300)) {
+        const token = cookieValue("access_token");
+        if (!token && !cookieValue("refresh_token")) break;
+        if (token && !(old && old.stale === fingerprint(token))) {
+          GM_setValue(EO_LOGIN, { ask: ask[1], token: token, at: Date.now() });
+          return;
+        }
+      }
+      GM_setValue(EO_LOGIN, { ask: ask[1], token: "", at: Date.now() });
+    })();
+    return;
+  }
+
+  function cookieValue(name) {
+    const m = document.cookie.match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  /** Enough to tell two logins apart, and useless for anything else. */
+  function fingerprint(token) {
+    let h = 0;
+    for (let i = 0; i < token.length; i++) h = (h * 31 + token.charCodeAt(i)) | 0;
+    return token.length + ":" + h;
   }
 
   /* ===================== on codeforces.com ===================== */
@@ -480,8 +537,10 @@
       await toVsCode(WORK_PORT, key, "/got", { id: job.id, turn: job.turn });
       let result;
       try {
-        if (job.type !== "lcRun" && job.type !== "lcSubmit") throw new Error("Unknown work.");
-        result = { id: job.id, ok: true, data: await (job.type === "lcRun" ? lcRun(job) : lcSubmit(job)) };
+        const work = { lcRun: lcRun, lcSubmit: lcSubmit, eoSubmit: eoJudge }[job.type];
+        if (!work) throw new Error("Unknown work.");
+        result = { id: job.id, ok: true, data: await work(job) };
+        if (job.type === "eoSubmit") announce("eo", "eo" + job.problem, result.data.verdict === "ACCEPTED");
         if (job.type === "lcSubmit") announce("lc", job.slug, result.data.status_msg === "Accepted");
       } catch (e) {
         const text = String((e && e.message) || e);
@@ -956,7 +1015,156 @@
     return { wrong: wrong, accepted: accepted };
   }
 
+  /* ---------- Eolymp ---------- */
+
+  function eoCookie() {
+    return new Promise(function (resolve) {
+      if (typeof GM_cookie === "undefined" || !GM_cookie || !GM_cookie.list) return resolve("");
+      const giveUp = setTimeout(function () { resolve(""); }, 2000);
+      try {
+        GM_cookie.list({ url: EO + "/", name: "access_token" }, function (list, error) {
+          clearTimeout(giveUp);
+          const c = !error && list && list.find(function (x) { return x.name === "access_token"; });
+          resolve(c ? decodeURIComponent(c.value) : "");
+        });
+      } catch (e) { clearTimeout(giveUp); resolve(""); }
+    });
+  }
+
+  // A tab in the background, closed again after a second or two. `stale` is a login
+  // Eolymp has just refused: then its page is given the time to renew it.
+  async function eoFromTab(stale) {
+    const ask = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+    GM_deleteValue(EO_LOGIN);
+    GM_setValue(EO_ASK, { stale: stale ? fingerprint(stale) : "" });
+    const tab = GM_openInTab(EO + "/#grind-login=" + ask, { active: false, insert: true });
+    try {
+      for (const started = Date.now(); Date.now() - started < 20000; await sleep(250)) {
+        const got = GM_getValue(EO_LOGIN, null);
+        if (got && got.ask === ask) return got.token;
+      }
+      return "";
+    } finally {
+      GM_deleteValue(EO_LOGIN);
+      GM_deleteValue(EO_ASK);
+      try { tab.close(); } catch (e) {}
+    }
+  }
+
+  function eoCall(path, body, token) {
+    return new Promise(function (resolve, reject) {
+      GM_xmlhttpRequest({
+        method: "POST", url: EO_API + path, timeout: 25000, anonymous: true,
+        headers: { "content-type": "application/json", authorization: "Bearer " + token },
+        data: JSON.stringify(body),
+        onload: function (r) {
+          let j = null;
+          try { j = JSON.parse(r.responseText); } catch (e) {}
+          resolve({ status: r.status, body: j || {} });
+        },
+        onerror: function () { reject(new Error("Eolymp did not answer.")); },
+        ontimeout: function () { reject(new Error("Eolymp took too long to answer.")); },
+      });
+    });
+  }
+
+  function eoRefused(r) {
+    return r.status === 401 || (r.body.errors || []).some(function (e) { return /unauthenticated/i.test(e.message); });
+  }
+
+  /** `quiet`: only what can be known without opening a tab. */
+  async function eoAsk(path, body, quiet) {
+    const tries = [
+      function () { return eoToken; },
+      eoCookie,
+      function (last) { return quiet ? "" : eoFromTab(last); },
+    ];
+    let last = "";
+    for (const next of tries) {
+      const token = await next(last);
+      if (!token || token === last) continue;
+      const r = await eoCall(path, body, token);
+      if (!eoRefused(r)) {
+        eoToken = token;
+        const error = (r.body.errors && r.body.errors[0]) || (r.status >= 400 ? r.body : null);
+        if (error) {
+          const text = String(error.message || "");
+          if (/exhausted|too many/i.test(text) || r.status === 429) throw new Error("Eolymp allows one submission every few seconds. Wait a moment, then try again.");
+          throw new Error(text ? "Eolymp: " + text : "Eolymp refused the request.");
+        }
+        return r.body;
+      }
+      last = token;
+      eoToken = "";
+    }
+    const e = new Error(EO_SIGN_IN);
+    e.code = "SIGN_IN";
+    throw e;
+  }
+  async function eoGql(query, quiet) {
+    return (await eoAsk("/graphql", { query: query }, quiet)).data;
+  }
+  function eoNumber(v, what) {
+    if (!/^[A-Za-z0-9]{1,40}$/.test(String(v || ""))) throw new Error("Bad " + what + ".");
+    return String(v);
+  }
+
+  async function eoStatus(p) {
+    try {
+      const d = await eoGql("{ viewer { nickname } }", !p.wake);
+      return { signedIn: Boolean(d.viewer && d.viewer.nickname), username: (d.viewer && d.viewer.nickname) || "" };
+    } catch (e) {
+      if (e.code === "SIGN_IN") return { signedIn: false, username: "" };
+      throw e;
+    }
+  }
+
+  async function eoSubmit(p) {
+    if (typeof p.code !== "string" || !p.code.trim()) throw new Error("There is no code to submit.");
+    if (!/^[a-z]+:[a-z0-9.-]{1,40}$/.test(p.lang || "")) throw new Error("Eolymp does not have this language.");
+    const r = await eoAsk("/submissions", { problemId: eoNumber(p.problem, "problem number"), lang: p.lang, source: p.code });
+    const id = r.submissionId || r.submission_id;
+    if (!id) throw new Error("Eolymp did not confirm the submission.");
+    return { submissionId: String(id) };
+  }
+
+  async function eoVerdict(p) {
+    const d = await eoGql('{ submission(id: "' + eoNumber(p.submissionId, "submission") + '") { status verdict score cost } }');
+    const s = d.submission || {};
+    const part = s.verdict && s.verdict !== "ACCEPTED" && s.score > 0 && s.cost > 0;
+    return {
+      status: s.status || "PENDING",
+      verdict: s.verdict && s.verdict !== "NO_VERDICT" ? s.verdict : "",
+      score: part ? Math.round(s.score) + " of " + Math.round(s.cost) + " points" : "",
+    };
+  }
+
+  /** For VS Code: submits and waits for the verdict. */
+  async function eoJudge(p) {
+    const sent = await eoSubmit(p);
+    let last = { status: "PENDING", verdict: "", score: "" };
+    for (const started = Date.now(); Date.now() - started < 140000; ) {
+      await sleep(2000);
+      last = await eoVerdict(sent).catch(function () { return last; });
+      if (last.verdict || last.status === "ERROR" || last.status === "FAILURE") break;
+    }
+    return last;
+  }
+
+  // Your last accepted code for a problem, or the last one sent.
+  async function eoCode(p) {
+    const d = await eoGql('{ submissions(first: 50, filters: { problemId: { in: ["' + eoNumber(p.problem, "problem number") + '"] } }) { nodes { source sourceUrl verdict submittedAt runtime { name } } } }');
+    const list = ((d.submissions && d.submissions.nodes) || []).slice().sort(function (a, b) { return Date.parse(b.submittedAt) - Date.parse(a.submittedAt); });
+    const s = list.find(function (x) { return x.verdict === "ACCEPTED"; }) || list[0];
+    if (!s) return { found: false };
+    let code = s.source || "";
+    if (!code && /^https:\/\/eolympusercontent\.com\//.test(s.sourceUrl || "")) code = (await request("GET", s.sourceUrl)).text;
+    if (!code) throw new Error("Eolymp did not show the code.");
+    return { found: true, code: code, language: (s.runtime && s.runtime.name) || "", accepted: s.verdict === "ACCEPTED" };
+  }
+
   const handlers = {
+    eoStatus: eoStatus, eoSubmit: eoSubmit, eoVerdict: eoVerdict, eoCode: eoCode,
     statement: statement, submit: submit, prepare: prepare, wait: wait, recent: recent,
     registered: registered, my: my, cfMyRow: cfMyRow, cfCode: cfCode,
     lcStatus: lcStatus, lcSolved: lcSolved, lcQuestion: lcQuestion, lcRun: lcRun, lcSubmit: lcSubmit,

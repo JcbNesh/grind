@@ -1,4 +1,4 @@
-# Grind for Codeforces & LeetCode
+# Grind for Codeforces, LeetCode & Eolymp
 
 Solve problems from [jcbnesh.com/grind](https://jcbnesh.com/grind) in VS Code: the statement on the left, your code in the middle, tests below it.
 
@@ -8,8 +8,8 @@ This extension works together with that site and a small browser helper. It does
 
 ## Set up, once
 
-1. Follow the steps on [jcbnesh.com/grind/setup](https://jcbnesh.com/grind/setup). They add the Grind helper (a Tampermonkey script, 2.6.0 or newer) to Chrome.
-2. Log in to codeforces.com or leetcode.com in the same Chrome.
+1. Follow the steps on [jcbnesh.com/grind/setup](https://jcbnesh.com/grind/setup). They add the Grind helper (a Tampermonkey script, 2.7.0 or newer) to Chrome.
+2. Log in to codeforces.com, leetcode.com or eolymp.com in the same Chrome.
 
 ## Use
 
@@ -19,12 +19,12 @@ This extension works together with that site and a small browser helper. It does
 
 **Submit sends your code at once, without asking.** In a live round a wrong answer can cost a penalty.
 
-|  | Codeforces | LeetCode |
-|---|---|---|
-| Languages | Python, C++, Kotlin | Python, C++, Kotlin, JavaScript, TypeScript |
-| Tests run | on your computer | on LeetCode |
-| Tests need | Python, `g++`, or `kotlinc` with Java | a Grind tab open in Chrome |
-| Submit | a small Codeforces window opens in the corner and closes by itself | in the background; without a Grind tab, in such a small window |
+|            | Codeforces                                                         | LeetCode                                                       | Eolymp              |
+| ---------- | ------------------------------------------------------------------ | -------------------------------------------------------------- | ------------------- |
+| Languages  | Python, C++, Kotlin                                                | Python, C++, Kotlin, JavaScript, TypeScript                    | Python, C++, Kotlin |
+| Tests run  | on your computer                                                   | on LeetCode                                                    | on your computer    |
+| Tests need | Python, `g++`, or `kotlinc` with Java                              | a Grind tab open in Chrome                                     | as for Codeforces   |
+| Submit     | a small Codeforces window opens in the corner and closes by itself | in the background; without a Grind tab, in such a small window | as on LeetCode      |
 
 ## Contests
 
@@ -36,9 +36,9 @@ This extension works together with that site and a small browser helper. It does
 ## Your files and your login
 
 - Opening a problem again never overwrites a file. Choosing another language makes a second file.
-- A `template.py`, `template.cpp` or `template.kt` in your Grind folder becomes the start of every new Codeforces file.
+- A `template.py`, `template.cpp` or `template.kt` in your Grind folder becomes the start of every new Codeforces or Eolymp file.
 - Your logins stay in your browser. The extension talks only to the helper, on this computer (127.0.0.1), and asks Codeforces' public API for a verdict that takes long.
 
 Made and tested on Windows. On macOS and Linux it is untested, and you close the Codeforces window yourself.
 
-Not affiliated with Codeforces or LeetCode. [Source and issues](https://github.com/JcbNesh/grind)
+Not affiliated with Codeforces, LeetCode or Eolymp. [Source and issues](https://github.com/JcbNesh/grind)

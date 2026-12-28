@@ -4,7 +4,7 @@
 
 # Grind
 
-**Codeforces and LeetCode in one place.** Practice sets, contests, races with friends, stats, and a VS Code extension.
+**Codeforces, LeetCode and Eolymp in one place.** Practice sets, contests, races with friends, stats, and a VS Code extension.
 
 [**Open Grind**](https://jcbnesh.com/grind) · [Set it up](https://jcbnesh.com/grind/setup) · [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jcbnesh.grind-codeforces-leetcode)
 
@@ -15,9 +15,9 @@
 ## What it does
 
 - **VS Code.** One click turns a problem, a contest or a whole room into files. Read the statement, run the tests and submit without leaving the editor.
-- **Rooms.** Race your friends on the same problems, with a shared clock, a live scoreboard and chat. One race can mix both sites.
+- **Rooms.** Race your friends on the same problems, with a shared clock, a live scoreboard and chat. One race can mix problems from several sites.
 - **Code editor.** Write, run and submit on the site itself.
-- **Contests.** Upcoming and past rounds from both sites, with your verdicts next to the problems.
+- **Contests.** Upcoming and past rounds, with your verdicts next to the problems. Eolymp's contests are a list that opens eolymp.com.
 - **Stats.** Strong and weak topics, accuracy, streaks and solving time.
 
 | A race (demo players) | The code editor |
@@ -29,14 +29,14 @@
 ```mermaid
 flowchart LR
   site["jcbnesh.com/grind"] <--> helper["Grind helper<br/>in your browser"]
-  helper <--> judges["Codeforces<br/>LeetCode"]
+  helper <--> judges["Codeforces<br/>LeetCode<br/>Eolymp"]
   helper <-- "127.0.0.1 only" --> code["VS Code extension"]
 ```
 
-A website cannot submit to Codeforces or LeetCode for you, and it should not ask for your password. So a small userscript, the helper, does it from your own browser, where you are already logged in.
+A website cannot submit to these sites for you, and it should not ask for your password. So a small userscript, the helper, does it from your own browser, where you are already logged in.
 
-- **Your logins stay in your browser.** Neither the site nor the extension ever sees them.
-- **The extension and the helper talk on your computer only.** The local port is open only while something is handed over or a LeetCode problem is open, and it answers only to a secret key.
+- **Your logins stay in your browser.** Neither the site nor the extension ever sees them. For Eolymp the helper reads the login your browser already has and sends it to Eolymp's own API only.
+- **The extension and the helper talk on your computer only.** The local port is open only while something is handed over or a LeetCode or Eolymp problem is open, and it answers only to a secret key.
 - **Scores in a room are checked.** An accepted solution counts only after the server has read it from the site itself.
 - **What a room gets to know:** your username, and for LeetCode your list of solved problems and your number of wrong tries.
 
@@ -68,4 +68,4 @@ To try a changed extension, run **Extensions: Install from VSIX…** in VS Code 
 - Submit sends your code at once, without asking. In a live round a wrong answer can cost a penalty.
 - Something broken or missing? [Open an issue](https://github.com/JcbNesh/grind/issues).
 
-Made by [Yagub Ismayilli](https://jcbnesh.com). Not affiliated with Codeforces or LeetCode.
+Made by [Yagub Ismayilli](https://jcbnesh.com). Not affiliated with Codeforces, LeetCode or Eolymp.

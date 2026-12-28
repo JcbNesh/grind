@@ -1,8 +1,8 @@
 {
   "name": "grind-codeforces-leetcode",
-  "displayName": "Grind for Codeforces & LeetCode",
-  "description": "Solve Codeforces and LeetCode problems, contests and rooms from jcbnesh.com/grind in VS Code: statement, tests and submit.",
-  "version": "0.8.1",
+  "displayName": "Grind for Codeforces, LeetCode & Eolymp",
+  "description": "Solve Codeforces, LeetCode and Eolymp problems, contests and rooms from jcbnesh.com/grind in VS Code: statement, tests and submit.",
+  "version": "0.9.0",
   "publisher": "jcbnesh",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -13,6 +13,7 @@
   "keywords": [
     "codeforces",
     "leetcode",
+    "eolymp",
     "competitive programming",
     "contest",
     "algorithms"
@@ -181,7 +182,7 @@
             "Python 3"
           ],
           "default": "pypy",
-          "description": "The compiler Codeforces uses for your .py files."
+          "description": "The compiler Codeforces and Eolymp use for your .py files."
         },
         "grind.browser": {
           "type": "string",

@@ -8,7 +8,7 @@ This extension works together with that site and a small browser helper. It does
 
 ## Set up, once
 
-1. Follow the steps on [jcbnesh.com/grind/setup](https://jcbnesh.com/grind/setup). They add the Grind helper (a Tampermonkey script, 2.7.0 or newer) to Chrome.
+1. Follow the steps on [jcbnesh.com/grind/setup](https://jcbnesh.com/grind/setup). They add the Grind helper (a Tampermonkey script, 2.8.1 or newer) to Chrome.
 2. Log in to codeforces.com, leetcode.com or eolymp.com in the same Chrome.
 
 ## Use

@@ -41,7 +41,7 @@ import { View } from "./views.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HELPER = "2.6.0";
-const EOLYMP_HELPER = "2.7.0";
+const EOLYMP_HELPER = "2.8.1";
 const isLc = (p) => p.problem.site === "lc";
 const isEo = (p) => p.problem.site === "eo";
 const settings = () => vscode.workspace.getConfiguration("grind");
@@ -417,6 +417,7 @@ async function submitToEolymp(p, code, say) {
     .ask({
       type: "eoSubmit",
       problem: p.problem.id.slice(2),
+      ...(liveRound(p) && { contest: liveRound(p), ref: p.problem.live.ref }),
       lang: langOf(p.file).eolymp({ submitAs: settings().get("submitAs") }),
       code,
     })

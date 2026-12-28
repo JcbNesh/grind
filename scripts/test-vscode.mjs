@@ -504,6 +504,23 @@ test("Eolymp problems: the page's number in the name, a program to write", async
   );
 });
 
+test("an Eolymp contest that is on goes with its problems, until its end", () => {
+  const until = 2_000_000_000;
+  const read = (more) =>
+    readSet({ problems: [eolymp(1, 1, { live: more })] }).problems[0].live;
+  assert.deepEqual(read({ contest: "abc1", ref: "def2", until }), {
+    contest: "abc1",
+    ref: "def2",
+    until,
+  });
+  assert.equal(read(undefined), null);
+  assert.equal(read({ contest: "../x", ref: "def2", until }), null);
+  assert.equal(read({ contest: "abc1", until }), null);
+  // Not in the archive yet: known by the contest's own name and letter.
+  const hidden = eolymp("judgeproblemaaaaaaaaaaaaa1", "B");
+  assert.equal(readSet({ problems: [hidden] }).problems[0].number, "B");
+});
+
 test("Eolymp's verdicts, and its small window", async () => {
   const say = (status, verdict = "", score = "") => {
     const v = readEolympVerdict({ status, verdict, score });

@@ -17,7 +17,7 @@
 - **VS Code.** One click turns a problem, a contest or a whole room into files. Read the statement, run the tests and submit without leaving the editor.
 - **Rooms.** Race your friends on the same problems, with a shared clock, a live scoreboard and chat. One race can mix problems from several sites.
 - **Code editor.** Write, run and submit on the site itself.
-- **Contests.** Upcoming and past rounds, with your verdicts next to the problems. Eolymp's contests are a list that opens eolymp.com.
+- **Contests.** Upcoming, running and past rounds, with your verdicts next to the problems.
 - **Stats.** Strong and weak topics, accuracy, streaks and solving time.
 
 | A race (demo players) | The code editor |

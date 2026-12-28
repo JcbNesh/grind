@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Grind helper (jcbnesh.com)
 // @namespace    https://jcbnesh.com/grind
-// @version      2.7.0
+// @version      2.8.2
 // @description  Lets jcbnesh.com/grind read Codeforces, LeetCode and Eolymp problems, run and submit your code, from your own logged-in browser. Your login never leaves this browser.
 // @author       jcbnesh
 // @match        https://jcbnesh.com/grind*
@@ -56,7 +56,7 @@
  */
 (function () {
   "use strict";
-  const VERSION = "2.7.0";
+  const VERSION = "2.8.2";
   const CF = "https://codeforces.com";
   const PENDING = "grind-pending-submit";
   const CODES = "grind-own-codes";
@@ -1054,9 +1054,9 @@
   function eoCall(path, body, token) {
     return new Promise(function (resolve, reject) {
       GM_xmlhttpRequest({
-        method: "POST", url: EO_API + path, timeout: 25000, anonymous: true,
+        method: body ? "POST" : "GET", url: EO_API + path, timeout: 25000, anonymous: true,
         headers: { "content-type": "application/json", authorization: "Bearer " + token },
-        data: JSON.stringify(body),
+        data: body ? JSON.stringify(body) : undefined,
         onload: function (r) {
           let j = null;
           try { j = JSON.parse(r.responseText); } catch (e) {}
@@ -1119,17 +1119,105 @@
     }
   }
 
+  /** A read inside a contest, with a login that is known to work. */
+  async function eoIn(contest, fields) {
+    const r = await eoCall("/graphql", { query: '{ contest(id: "' + contest + '") { ' + fields + " } }" }, eoToken);
+    const errors = r.body.errors || [];
+    if (r.status === 429 || errors.some(function (e) { return /exhausted|unavailable|deadline/i.test(e.message); })) {
+      throw new Error("Eolymp is busy. Try again in a minute.");
+    }
+    const c = r.body.data && r.body.data.contest;
+    if (!c) throw new Error("Eolymp did not show this contest. Try again in a minute.");
+    return c;
+  }
+
+  /**
+   * A contest as you may see it: whether you are in it, its problems and your score.
+   * Eolymp shows the problems only to who joined and started, also after the end; to
+   * anyone else this says so. It changes nothing.
+   */
+  async function eoContest(p) {
+    const id = eoNumber(p.contest, "contest");
+    // First a login that works, so whatever is refused next is about the contest.
+    await eoGql("{ viewer { nickname } }", !p.wake);
+    const c = await eoIn(id, "status participationMode viewer { id status startAt endAt score { score breakdown { problemId score percentage attempts solved } } } problems(first: 100, locale: \"en\") { nodes { id index title type problemId problemNumber problemSpaceId } }");
+    const nodes = ((c.problems && c.problems.nodes) || []).slice().sort(function (a, b) { return a.index - b.index; });
+    const me = c.viewer;
+    const score = me && me.score;
+    return {
+      status: c.status,
+      ownClock: c.participationMode === "VIRTUAL",
+      joined: Boolean(me && me.id),
+      viewer: (me && me.status) || "",
+      until: (me && Date.parse(me.endAt)) || 0,
+      points: score ? score.score || 0 : null,
+      problems: nodes.map(function (x) {
+        const archive = x.problemId && (!x.problemSpaceId || /^[0-]+$/.test(x.problemSpaceId));
+        const mine = ((score && score.breakdown) || []).find(function (s) { return s.problemId === x.id || s.problemId === x.problemId; });
+        return {
+          ref: String(x.id || ""), id: archive ? String(x.problemId) : "", number: archive && x.problemNumber ? String(x.problemNumber) : "",
+          name: x.title || "", type: x.type,
+          solved: Boolean(mine && mine.solved), tries: (mine && mine.attempts) || 0, points: mine ? mine.score || 0 : 0,
+        };
+      }),
+    };
+  }
+
+  /** Which of these contests you are in; for the cards, so it never opens a tab. */
+  async function eoJoined(p) {
+    const ids = (p.contests || []).slice(0, 30).map(function (id) { return eoNumber(id, "contest"); });
+    if (!ids.length) return { joined: [] };
+    const d = await eoGql("{ viewer { nickname } " + ids.map(function (id, i) { return "c" + i + ': contest(id: "' + id + '") { viewer { id } }'; }).join(" ") + " }", true);
+    return { joined: ids.filter(function (id, i) { const c = d["c" + i]; return Boolean(c && c.viewer && c.viewer.id); }) };
+  }
+
+  /**
+   * Joins a contest, and with `start` begins it, when you press the button for it.
+   * Where everyone has a clock of their own, starting is what sets yours going.
+   */
+  async function eoJoin(p) {
+    const id = eoNumber(p.contest, "contest");
+    let now = await eoContest(p);
+    if (!now.joined) {
+      await eoAsk("/contests/" + id + "/join", {});
+      now = await eoContest(p);
+    }
+    if (p.start && !now.problems.length && (now.viewer === "READY" || now.viewer === "WAITING")) {
+      await eoAsk("/contests/" + id + "/start", {});
+      now = await eoContest(p);
+    }
+    return now;
+  }
+
+  /** A problem as the contest shows it; the archive may still hide it. */
+  async function eoStatement(p) {
+    const path = "/contests/" + eoNumber(p.contest, "contest") + "/problems/" + eoNumber(p.ref, "problem");
+    const got = await Promise.all([eoAsk(path + "/statements"), eoAsk(path + "/examples").catch(function () { return {}; })]);
+    const all = got[0].items || [];
+    const by = function (l) { return all.find(function (x) { return x.locale === l; }); };
+    const pick = by(p.locale) || by("en") || by("az") || by("ru") || all[0];
+    if (!pick || !pick.content) throw new Error("Eolymp has no statement for this problem.");
+    return {
+      title: pick.title || "", locale: pick.locale, languages: all.map(function (x) { return x.locale; }), render: pick.content,
+      samples: (got[1].items || []).slice().sort(function (a, b) { return a.index - b.index; })
+        .map(function (x) { return { input: x.inputUrl || "", output: x.answerUrl || "" }; }),
+    };
+  }
+
   async function eoSubmit(p) {
     if (typeof p.code !== "string" || !p.code.trim()) throw new Error("There is no code to submit.");
     if (!/^[a-z]+:[a-z0-9.-]{1,40}$/.test(p.lang || "")) throw new Error("Eolymp does not have this language.");
-    const r = await eoAsk("/submissions", { problemId: eoNumber(p.problem, "problem number"), lang: p.lang, source: p.code });
+    const r = p.contest
+      ? await eoAsk("/contests/" + eoNumber(p.contest, "contest") + "/problems/" + eoNumber(p.ref, "problem") + "/submissions", { lang: p.lang, source: p.code })
+      : await eoAsk("/submissions", { problemId: eoNumber(p.problem, "problem number"), lang: p.lang, source: p.code });
     const id = r.submissionId || r.submission_id;
     if (!id) throw new Error("Eolymp did not confirm the submission.");
     return { submissionId: String(id) };
   }
 
   async function eoVerdict(p) {
-    const d = await eoGql('{ submission(id: "' + eoNumber(p.submissionId, "submission") + '") { status verdict score cost } }');
+    const one = 'submission(id: "' + eoNumber(p.submissionId, "submission") + '") { status verdict score cost }';
+    const d = await eoGql(p.contest ? '{ contest(id: "' + eoNumber(p.contest, "contest") + '") { ' + one + " } }" : "{ " + one + " }").then(function (x) { return p.contest ? x.contest : x; });
     const s = d.submission || {};
     const part = s.verdict && s.verdict !== "ACCEPTED" && s.score > 0 && s.cost > 0;
     return {
@@ -1145,7 +1233,7 @@
     let last = { status: "PENDING", verdict: "", score: "" };
     for (const started = Date.now(); Date.now() - started < 140000; ) {
       await sleep(2000);
-      last = await eoVerdict(sent).catch(function () { return last; });
+      last = await eoVerdict({ submissionId: sent.submissionId, contest: p.contest }).catch(function () { return last; });
       if (last.verdict || last.status === "ERROR" || last.status === "FAILURE") break;
     }
     return last;
@@ -1164,7 +1252,7 @@
   }
 
   const handlers = {
-    eoStatus: eoStatus, eoSubmit: eoSubmit, eoVerdict: eoVerdict, eoCode: eoCode,
+    eoContest: eoContest, eoJoin: eoJoin, eoJoined: eoJoined, eoStatement: eoStatement, eoStatus: eoStatus, eoSubmit: eoSubmit, eoVerdict: eoVerdict, eoCode: eoCode,
     statement: statement, submit: submit, prepare: prepare, wait: wait, recent: recent,
     registered: registered, my: my, cfMyRow: cfMyRow, cfCode: cfCode,
     lcStatus: lcStatus, lcSolved: lcSolved, lcQuestion: lcQuestion, lcRun: lcRun, lcSubmit: lcSubmit,

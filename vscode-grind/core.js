@@ -99,7 +99,8 @@ export function safeName(name, fallback = "Untitled") {
 }
 
 const ID = /^\d{1,6}[A-Z]\d?$/;
-const EOLYMP_ID = /^eo\d{1,7}$/;
+const EOLYMP_ID = /^eo(\d{1,7}|[a-z0-9]{20,40})$/;
+const EOLYMP_REF = /^[a-z0-9]{1,40}$/;
 const SLUG = /^[a-z0-9-]{1,120}$/;
 const text = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 
@@ -145,13 +146,21 @@ function readLeetCode(p) {
  * it, `number` what its pages do; the two can differ.
  */
 function readEolymp(p) {
-  if (!EOLYMP_ID.test(p.id ?? "") || !/^\d{1,7}$/.test(p.number ?? "")) return null;
+  if (!EOLYMP_ID.test(p.id ?? "") || !/^(\d{1,7}|[A-Z]{1,2})$/.test(p.number ?? ""))
+    return null;
   return {
     id: p.id,
     site: "eo",
     number: p.number,
     name: text(p.name, 200),
     solved: p.solved === true,
+    // A contest that is on, until when (epoch seconds), and the problem's name in it.
+    live:
+      EOLYMP_REF.test(p.live?.contest ?? "") &&
+      EOLYMP_REF.test(p.live.ref ?? "") &&
+      Number.isFinite(p.live.until)
+        ? { contest: p.live.contest, ref: p.live.ref, until: p.live.until }
+        : null,
   };
 }
 

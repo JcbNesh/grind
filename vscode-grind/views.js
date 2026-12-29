@@ -19,7 +19,10 @@ export class View {
         if (this.last) webview.postMessage(this.last);
       } else this.onMessage(m);
     });
-    view.onDidDispose(() => (this.view = null));
+    // Moved to another place, the new one is there before the old one goes.
+    view.onDidDispose(() => {
+      if (this.view === view) this.view = null;
+    });
     const url = (f) => webview.asWebviewUri(vscode.Uri.joinPath(this.media, f));
     const nonce = randomBytes(16).toString("hex");
     // Statements come from Codeforces: pictures may load and
@@ -34,6 +37,11 @@ export class View {
   /** Kept, so a panel opened later still has something to show. */
   post(data) {
     this.last = data;
+    this.send(data);
+  }
+
+  /** For now only, e.g. what a search found. */
+  send(data) {
     this.view?.webview.postMessage(data);
   }
 }

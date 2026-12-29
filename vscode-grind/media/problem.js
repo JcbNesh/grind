@@ -49,8 +49,118 @@ function tick() {
 }
 setInterval(tick, 1000);
 
+/* The set you chose on the site: one back, one on, and a search over all of it. */
+const field = el("input", {
+  type: "search",
+  id: "find",
+  placeholder: "Search problem or ID",
+  ariaLabel: "Search problem or ID",
+  autocomplete: "off",
+  spellcheck: false,
+});
+const found = el("ul", { className: "found", hidden: true });
+let marked = 0;
+const ask = () => vscode.postMessage({ type: "search", query: field.value });
+const shut = () => (found.hidden = true);
+function mark(to) {
+  const rows = [...found.querySelectorAll("button")];
+  if (!rows.length) return;
+  marked = Math.min(rows.length - 1, Math.max(0, to));
+  for (const [i, b] of rows.entries()) b.classList.toggle("on", i === marked);
+  rows[marked].scrollIntoView({ block: "nearest" });
+}
+function choose(id) {
+  shut();
+  field.value = "";
+  field.blur();
+  vscode.postMessage({ type: "pick", id });
+}
+function showFound({ query, rows }) {
+  if (query !== field.value || document.activeElement !== field) return;
+  found.replaceChildren(
+    ...rows.map((r) => {
+      const b = el(
+        "button",
+        { title: r.name, onclick: () => choose(r.id) },
+        el("span", { className: "ok tick", textContent: r.solved ? "✓" : "" }),
+        el("span", { className: "muted no", textContent: r.number }),
+        el("span", { className: "name", textContent: r.name }),
+        el("span", {
+          className: "muted",
+          textContent: r.outside ? `${r.level} · not in set` : r.level,
+        }),
+      );
+      return el("li", {}, b);
+    }),
+  );
+  if (!rows.length)
+    found.append(
+      el("li", { className: "muted none", textContent: "No problem matches." }),
+    );
+  found.hidden = false;
+  mark(0);
+}
+field.oninput = ask;
+field.onfocus = ask;
+field.onkeydown = (e) => {
+  if (e.key === "Escape")
+    return field.value ? ((field.value = ""), ask()) : field.blur();
+  if (found.hidden) return;
+  if (e.key === "ArrowDown") mark(marked + 1);
+  else if (e.key === "ArrowUp") mark(marked - 1);
+  else if (e.key === "Enter") found.querySelectorAll("button")[marked]?.click();
+  else return;
+  e.preventDefault();
+};
+// Before the field loses the focus, so a press on a row still counts.
+found.onmousedown = (e) => e.preventDefault();
+field.onblur = shut;
+
+const arrow = (way, textContent, title, on) =>
+  el("button", {
+    textContent,
+    title,
+    ariaLabel: title,
+    disabled: !on,
+    onclick: () => vscode.postMessage({ type: "step", way }),
+  });
+const navRow = (nav) =>
+  el(
+    "div",
+    { className: "nav" },
+    arrow("previous", "‹", "Previous problem", nav.previous),
+    el("span", {
+      className: "place",
+      textContent: `${nav.at || "–"} / ${nav.of}`,
+      title: nav.at ? `Your set: ${nav.label}` : `Not in your set: ${nav.label}`,
+    }),
+    arrow("next", "›", "Next problem", nav.next),
+    el("div", { className: "search" }, field, found),
+  );
+
+/** What the loading does, and what to do when it failed. */
+function loadRow(load) {
+  if (load.busy)
+    return el("p", { className: "muted", role: "status", textContent: load.text });
+  return el(
+    "div",
+    { className: "failed", role: "alert" },
+    el("p", { textContent: load.text }),
+    el("button", {
+      textContent: "Try again",
+      onclick: () => vscode.postMessage({ type: "reload" }),
+    }),
+    /^No Grind tab/.test(load.text)
+      ? el("button", {
+          textContent: "Open Grind in Chrome",
+          onclick: () => vscode.postMessage({ type: "grind" }),
+        })
+      : "",
+  );
+}
+
 let last = "";
-function show({ title, problem, problems, statement, ends, fontSize }) {
+function show({ title, problem, problems, statement, ends, nav, load, fontSize }) {
   document.body.style.fontSize = `${fontSize}px`;
   until = ends;
   tick();
@@ -76,12 +186,12 @@ function show({ title, problem, problems, statement, ends, fontSize }) {
     statement?.files && `files ${statement.files}`,
   ].filter(Boolean);
   const body = el("div", { className: "statement" });
-  if (!statement)
+  if (!statement && !load)
     body.append(
-      el("p", {
-        className: "muted",
-        textContent:
-          "The statement is not here yet. If it does not come, press VS Code on the page again.",
+      el("p", { className: "muted", textContent: "The statement is not here yet." }),
+      el("button", {
+        textContent: "Load it",
+        onclick: () => vscode.postMessage({ type: "reload" }),
       }),
     );
   const sections = (after) => {
@@ -114,18 +224,32 @@ function show({ title, problem, problems, statement, ends, fontSize }) {
     );
   // As on Codeforces, the note is below the examples.
   sections(true);
+  // Redrawing must not take the cursor out of the search.
+  const typing = document.activeElement === field;
   app.replaceChildren(
     el(
       "div",
       { className: "top" },
-      el("span", { className: "muted", textContent: title }),
+      el("span", {
+        className: "muted",
+        textContent: nav ? `${title} · ${nav.label}` : title,
+      }),
       clock,
+      el("button", {
+        textContent: "⟳",
+        title: "Load the problem and its tests again",
+        ariaLabel: "Load the problem and its tests again",
+        disabled: Boolean(load?.busy),
+        onclick: () => vscode.postMessage({ type: "reload" }),
+      }),
       font(-1, "A−", "Smaller text"),
       font(1, "A+", "Larger text"),
     ),
+    nav ? navRow(nav) : "",
     problems.length > 1 ? tabs : "",
+    load ? loadRow(load) : "",
     el("h1", {
-      textContent: `${problem.number ?? problem.index}. ${problem.name}`,
+      textContent: `${problem.number ?? (nav ? problem.id : problem.index)}. ${problem.name}`,
     }),
     el(
       "p",
@@ -139,6 +263,7 @@ function show({ title, problem, problems, statement, ends, fontSize }) {
     ),
     body,
   );
+  if (typing) field.focus();
   if (last !== title + problem.id) scrollTo(0, 0);
   last = title + problem.id;
 }
@@ -150,5 +275,7 @@ app.replaceChildren(
       "No problem is open. On jcbnesh.com/grind, open a problem, contest or room and press VS Code.",
   }),
 );
-addEventListener("message", (e) => show(e.data));
+addEventListener("message", (e) =>
+  e.data.type === "found" ? showFound(e.data) : show(e.data),
+);
 vscode.postMessage({ type: "ready" });

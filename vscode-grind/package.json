@@ -2,7 +2,7 @@
   "name": "grind-codeforces-leetcode",
   "displayName": "Grind for Codeforces, LeetCode & Eolymp",
   "description": "Solve Codeforces, LeetCode and Eolymp problems, contests and rooms from jcbnesh.com/grind in VS Code: statement, tests and submit.",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "jcbnesh",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -94,6 +94,21 @@
         "command": "grind.chooseFolder",
         "title": "Choose the Grind folder",
         "category": "Grind"
+      },
+      {
+        "command": "grind.next",
+        "title": "Next problem of the set",
+        "category": "Grind"
+      },
+      {
+        "command": "grind.previous",
+        "title": "Previous problem of the set",
+        "category": "Grind"
+      },
+      {
+        "command": "grind.reload",
+        "title": "Load the problem and its tests again",
+        "category": "Grind"
       }
     ],
     "menus": {
@@ -116,6 +131,18 @@
         },
         {
           "command": "grind.submit",
+          "when": "grind.hasProblem"
+        },
+        {
+          "command": "grind.next",
+          "when": "grind.hasList"
+        },
+        {
+          "command": "grind.previous",
+          "when": "grind.hasList"
+        },
+        {
+          "command": "grind.reload",
           "when": "grind.hasProblem"
         }
       ]
@@ -169,7 +196,14 @@
           "default": 15,
           "minimum": 10,
           "maximum": 32,
-          "description": "Text size of the statement and tests, in pixels. A− and A+ in the panels change it."
+          "description": "Text size of the statement, in pixels. A− and A+ above it change it."
+        },
+        "grind.testsFontSize": {
+          "type": "number",
+          "default": 15,
+          "minimum": 10,
+          "maximum": 32,
+          "description": "Text size of the tests, in pixels. A− and A+ in their panel change it."
         },
         "grind.submitAs": {
           "type": "string",

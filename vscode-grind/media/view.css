@@ -124,6 +124,101 @@ pre {
 .top button {
   padding: 1px 8px;
 }
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 14px;
+}
+.nav > button {
+  padding: 2px 11px;
+}
+.place {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.search {
+  position: relative;
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.search input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 3px 8px;
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 4px;
+}
+.search input::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+.found {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 50vh;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-widget-border, currentColor);
+  border-radius: 4px;
+}
+.found button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  background: none;
+}
+.found button.on,
+.found button:hover {
+  color: var(--vscode-list-activeSelectionForeground);
+  background: var(--vscode-list-activeSelectionBackground);
+}
+.found button.on .muted,
+.found button:hover .muted {
+  color: inherit;
+}
+.found .tick {
+  flex: 0 0 1em;
+}
+.found .no {
+  flex: 0 0 auto;
+}
+.found .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.found .none {
+  padding: 3px 6px;
+}
+.failed {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--vscode-widget-border, currentColor);
+  border-radius: 4px;
+}
+.failed p {
+  margin: 0 0 8px;
+}
+.failed button {
+  margin-right: 6px;
+}
 .tabs {
   display: flex;
   flex-wrap: wrap;

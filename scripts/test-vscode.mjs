@@ -22,6 +22,7 @@ import {
   readVerdict,
 } from "../vscode-grind/leetcode.js";
 import {
+  addProblem,
   apiVerdict,
   countdown,
   createSet,
@@ -29,12 +30,19 @@ import {
   findProblem,
   leetcodeLang,
   limitMs,
+  loadList,
   markSolved,
+  placeIn,
+  problemOfList,
+  readList,
   readSet,
   readStatement,
   runTests,
   safeName,
   sameOutput,
+  samePath,
+  saveList,
+  searchList,
   starterOf,
   switchLanguage,
   saveMyTests,
@@ -130,6 +138,86 @@ test("problems opened one by one: number in the name, no set", async () => {
   assert.match(await readFile(a.file, "utf8"), /int main/);
   assert.equal((await findProblem(b.file)).single, true);
 });
+
+test("a practice set: walked through and searched, a file only for what is picked", async () => {
+  const list = readList({
+    site: "cf",
+    label: "800–900",
+    set: ["4A", "71A", "231A", "9999Z9", "../x"],
+    all: [
+      ["4A", "4A", "Watermelon", 800, 1],
+      ["71A", "71A", "Way Too Long Words", 800, 0],
+      ["231A", "231A", "Team", 800, 0],
+      ["617A", "617A", "Elephant", 800, 0],
+      ["1617A", "1617A", "Forbidden Subsequence", 1700, 0],
+      ["../../x", "1", "bad id", 800, 0],
+      "nonsense",
+    ],
+  });
+  assert.deepEqual([list.all.length, list.set], [5, ["4A", "71A", "231A"]]);
+  assert.equal(readList({ site: "xx", all: [] }), null);
+  assert.equal(readList(undefined), null);
+
+  const { at, of, previous, next } = placeIn(list, "71A");
+  assert.deepEqual([at, of, previous, next], [2, 3, "4A", "231A"]);
+  assert.deepEqual(
+    [placeIn(list, "4A").previous, placeIn(list, "231A").next, placeIn(list, "617A")],
+    ["", "", { at: 0, of: 3, label: "800–900", previous: "", next: "4A" }],
+  );
+  const ids = (q, more) => searchList(list, q, more).map((r) => r.id);
+  assert.deepEqual(ids("617a"), ["617A", "1617A"], "the exact number first");
+  assert.deepEqual(ids("wa"), ["4A", "71A"]);
+  assert.deepEqual(ids("", { from: "231A" }), ["4A", "71A", "231A"]);
+  const [team] = searchList(list, "team", { solved: new Set(["231A"]) });
+  assert.deepEqual([team.solved, team.outside], [true, false]);
+
+  const { dir } = await createSet(
+    root,
+    readSet({
+      title: "Walk",
+      single: true,
+      lang: "cpp",
+      problems: [p(4, "A", "Watermelon")],
+    }),
+  );
+  await saveList(dir, list);
+  assert.deepEqual((await loadList(dir)).set, list.set);
+  assert.equal(await loadList(dir, "eo"), null);
+  const files = async () => (await readdir(dir)).filter((f) => !f.startsWith("."));
+  assert.deepEqual(await files(), ["4A - Watermelon.cpp"]);
+  const made = await addProblem(dir, problemOfList(list, "617A"), ".cpp");
+  assert.deepEqual((await files()).sort(), [
+    "4A - Watermelon.cpp",
+    "617A - Elephant.cpp",
+  ]);
+  const found = await findProblem(made.file);
+  assert.deepEqual(
+    [found.single, found.problem.contestId, found.problems.length],
+    [true, 617, 2],
+  );
+  assert.deepEqual(
+    problemOfList(
+      readList({ site: "eo", all: [["eo66629", "12336", "X", 900, 0]] }),
+      "eo66629",
+    ),
+    {
+      site: "eo",
+      id: "eo66629",
+      number: "12336",
+      name: "X",
+      solved: false,
+    },
+  );
+});
+
+test(
+  "the same folder, however its drive is written",
+  { skip: process.platform !== "win32" },
+  () => {
+    assert.ok(samePath("C:\\Users\\me\\Grind", "c:\\Users\\me\\Grind"));
+    assert.ok(!samePath("C:\\Users\\me\\Grind", "c:\\Users\\me\\Grind\\Practice"));
+  },
+);
 
 test("a second language gets files beside the first", async () => {
   const set = (lang) =>

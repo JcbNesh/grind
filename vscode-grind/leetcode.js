@@ -18,7 +18,7 @@ import { openBridge } from "./bridge.js";
 
 /** Where the helper looks for work. One for all VS Code windows. */
 export const WORK_PORT = 41881;
-const HELPER = "2.7.0";
+const HELPER = "2.10.0";
 const NOBODY = `No Grind tab is connected. Open jcbnesh.com/grind in Chrome, or click its tab, and try again (helper ${HELPER} or newer).`;
 
 const siteOf = (work) => (work.type === "eoSubmit" ? "Eolymp" : "LeetCode");

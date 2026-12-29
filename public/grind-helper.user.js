@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Grind helper (jcbnesh.com)
 // @namespace    https://jcbnesh.com/grind
-// @version      2.9.1
+// @version      2.10.0
 // @description  Lets jcbnesh.com/grind read Codeforces, LeetCode and Eolymp problems, run and submit your code, from your own logged-in browser. Your login never leaves this browser.
 // @author       jcbnesh
 // @match        https://jcbnesh.com/grind*
@@ -56,7 +56,7 @@
  */
 (function () {
   "use strict";
-  const VERSION = "2.9.1";
+  const VERSION = "2.10.0";
   const CF = "https://codeforces.com";
   const PENDING = "grind-pending-submit";
   const CODES = "grind-own-codes";
@@ -529,6 +529,21 @@
       .then(function () { asking = false; });
   }
 
+  /** VS Code wants a problem. The Grind page reads and prepares those, so it does. */
+  const wanted = new Map();
+  function fromPage(job) {
+    return new Promise(function (resolve, reject) {
+      const id = Math.random().toString(36).slice(2);
+      const late = setTimeout(function () { wanted.delete(id); reject(new Error("The Grind tab did not answer. Reload it, then try again.")); }, 60000);
+      wanted.set(id, function (m) {
+        clearTimeout(late);
+        wanted.delete(id);
+        if (m.ok) resolve(m.data); else reject(new Error(String(m.error || "The problem did not come.")));
+      });
+      reply({ type: "load", reqId: id, job: { site: job.site, problem: job.problem, live: job.live } });
+    });
+  }
+
   /** Does what there is to do; says how much it was. */
   async function askForWork(key) {
     for (let done = 0; ; done++) {
@@ -537,7 +552,7 @@
       await toVsCode(WORK_PORT, key, "/got", { id: job.id, turn: job.turn });
       let result;
       try {
-        const work = { lcRun: lcRun, lcSubmit: lcSubmit, eoSubmit: eoJudge }[job.type];
+        const work = { lcRun: lcRun, lcSubmit: lcSubmit, eoSubmit: eoJudge, load: fromPage }[job.type];
         if (!work) throw new Error("Unknown work.");
         result = { id: job.id, ok: true, data: await work(job) };
         if (job.type === "eoSubmit") announce("eo", "eo" + job.problem, result.data.verdict === "ACCEPTED");
@@ -1261,6 +1276,15 @@
     return { username: username, pages: pages, tried: Array.from(tried).filter(function (id) { return !solved.has(id); }) };
   }
 
+  /** A short code stands in its address, "data:text/plain;base64,…". */
+  function eoInline(url) {
+    const m = /^data:([^,]*),([\s\S]*)$/.exec(url);
+    if (!m) return "";
+    if (!/;base64$/i.test(m[1])) return decodeURIComponent(m[2]);
+    const bytes = Uint8Array.from(atob(decodeURIComponent(m[2])), function (c) { return c.charCodeAt(0); });
+    return new TextDecoder().decode(bytes);
+  }
+
   // Your last accepted code for a problem, or the last one sent. One in a language
   // Grind's editor has goes first; the list has no code in it, only the submission does.
   async function eoCode(p) {
@@ -1272,7 +1296,7 @@
     const s = accepted.find(known) || accepted[0] || list.find(known) || list[0];
     if (!s) return { found: false };
     const one = (await eoAsk("/submissions/" + eoNumber(s.id, "submission"))).submission || {};
-    let code = one.source || "";
+    let code = one.source || eoInline(one.sourceUrl || "");
     if (!code && /^https:\/\/eolympusercontent\.com\//.test(one.sourceUrl || "")) {
       const file = await request("GET", one.sourceUrl).catch(function () { return { status: 0 }; });
       if (file.status === 200) code = file.text;
@@ -1293,6 +1317,10 @@
     if (e.origin !== window.location.origin || !e.data || e.data.source !== "grind-page") return;
     const type = e.data.type;
     if (type === "ping") return reply({ type: "hello", version: VERSION });
+    if (type === "loaded") {
+      const take = wanted.get(e.data.reqId);
+      return take && take(e.data);
+    }
     const fn = handlers[type];
     if (!fn) return;
     try {

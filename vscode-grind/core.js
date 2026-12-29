@@ -3,7 +3,7 @@
  * tests. Kept apart so `npm run test:vscode` can check it with plain Node.
  */
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { compile, runOne, which } from "./build.js";
@@ -241,12 +241,23 @@ async function readJson(file) {
   }
 }
 
+let writes = 0;
 /** Written beside and then renamed, so a crash never leaves half a file. */
 async function writeJson(file, data) {
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${++writes}.tmp`;
   await writeFile(tmp, JSON.stringify(data, null, 1));
-  await rename(tmp, file);
+  for (let tries = 1; ; tries++)
+    try {
+      return await rename(tmp, file);
+    } catch (e) {
+      // Windows refuses while another program, a virus scanner say, has it open.
+      if (tries === 5 || !/^(EPERM|EACCES|EBUSY)$/.test(e.code)) throw e;
+      await new Promise((r) => setTimeout(r, 40 * tries));
+    }
 }
+
+/** VS Code writes a drive in small letters, "c:", and settings usually do not. */
+export const samePath = (a, b) => path.relative(a, b) === "";
 
 const stemOf = (file) => path.basename(file, path.extname(file));
 const setFile = (dir) => path.join(dir, META, "set.json");
@@ -306,6 +317,123 @@ export async function createSet(root, set) {
     file: path.join(dir, problems.find((p) => p.id === set.current).file),
     set,
   };
+}
+
+/* ---------- the practice list: a set on the site, to walk through here ---------- */
+
+const listFile = (dir, site) => path.join(dir, META, "lists", `${site}.json`);
+const LIST_MAX = 20_000;
+
+/**
+ * What the page sends along with a practice problem: the set you chose there and
+ * every problem of that site, for the search. A row is [id, number, name, level,
+ * solved]. It makes no files; picking a problem does.
+ */
+export function readList(list) {
+  if (!["cf", "lc", "eo"].includes(list?.site) || !Array.isArray(list.all)) return null;
+  const good = { cf: ID, lc: SLUG, eo: EOLYMP_ID }[list.site];
+  const all = list.all
+    .slice(0, LIST_MAX)
+    .filter((r) => Array.isArray(r) && good.test(r[0]))
+    .map((r) => [
+      r[0],
+      text(r[1], 12),
+      text(r[2], 200),
+      text(String(r[3] ?? ""), 10),
+      r[4] ? 1 : 0,
+    ]);
+  if (!all.length) return null;
+  const known = new Set(all.map((r) => r[0]));
+  return {
+    site: list.site,
+    label: text(list.label, 120),
+    all,
+    set: (Array.isArray(list.set) ? list.set : [])
+      .slice(0, LIST_MAX)
+      .filter((id) => known.has(id)),
+  };
+}
+
+export async function saveList(dir, list) {
+  await mkdir(path.dirname(listFile(dir, list.site)), { recursive: true });
+  await writeJson(listFile(dir, list.site), list);
+}
+
+let lastList = { key: "", list: null };
+/** The list of the site this problem is on, or null. Read again only when it changed. */
+export async function loadList(dir, site = "cf") {
+  const file = listFile(dir, site);
+  const at = await stat(file).catch(() => null);
+  if (!at) return null;
+  const key = `${file}|${at.mtimeMs}|${at.size}`;
+  if (lastList.key !== key) lastList = { key, list: await readJson(file) };
+  return lastList.list;
+}
+
+/** Where a problem stands in the set, and its neighbours. Outside of it, the first is next. */
+export function placeIn(list, id) {
+  const at = list.set.indexOf(id);
+  return {
+    at: at + 1,
+    of: list.set.length,
+    label: list.label,
+    previous: at > 0 ? list.set[at - 1] : "",
+    next: list.set[at + 1] ?? "",
+  };
+}
+
+/** By number or name, the set first, as on the site; with nothing typed, the set from here on. */
+export function searchList(
+  list,
+  query,
+  { from = "", solved = new Set(), max = 40 } = {},
+) {
+  const q = String(query ?? "")
+    .trim()
+    .toLowerCase();
+  const inSet = new Set(list.set);
+  let rows;
+  if (q) {
+    const rank = (r) => (r[1].toLowerCase() === q ? 0 : inSet.has(r[0]) ? 1 : 2);
+    rows = list.all
+      .filter((r) => r[1].toLowerCase().includes(q) || r[2].toLowerCase().includes(q))
+      .map((r) => [rank(r), r])
+      .sort((a, b) => a[0] - b[0])
+      .map(([, r]) => r);
+  } else {
+    const byId = new Map(list.all.map((r) => [r[0], r]));
+    const at = Math.max(0, list.set.indexOf(from) - 2);
+    rows = list.set.slice(at, at + max).map((id) => byId.get(id));
+  }
+  return rows.slice(0, max).map(([id, number, name, level, done]) => ({
+    id,
+    number,
+    name,
+    level,
+    solved: Boolean(done) || solved.has(id),
+    outside: !inSet.has(id),
+  }));
+}
+
+/** A row as the page would send the problem; LeetCode's need its starter code too. */
+export function problemOfList(list, id) {
+  const row = list.all.find((r) => r[0] === id);
+  if (!row || list.site === "lc") return null;
+  const [, number, name, , solved] = row;
+  if (list.site === "eo") return { site: "eo", id, number, name, solved: solved === 1 };
+  const [, contestId, index] = /^(\d+)([A-Z]\d?)$/.exec(id);
+  return { contestId: Number(contestId), index, name, solved: solved === 1 };
+}
+
+/** Makes the file of one more practice problem, in this language when it can be. */
+export async function addProblem(dir, problem, ext) {
+  const set = readSet({
+    title: path.basename(dir),
+    lang: LANGS[ext]?.id,
+    single: true,
+    problems: [problem],
+  });
+  return createSet(path.dirname(dir), set);
 }
 
 /** Keeps the tests you added when a statement arrives again. */

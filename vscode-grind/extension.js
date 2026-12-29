@@ -18,6 +18,7 @@ import { OPEN_PORTS, TOKEN, openBridge } from "./bridge.js";
 import {
   LANGS,
   META,
+  addProblem,
   apiVerdict,
   countdown,
   createSet,
@@ -26,12 +27,19 @@ import {
   findProblem,
   langOf,
   leetcodeLang,
+  loadList,
   markSolved,
+  placeIn,
+  problemOfList,
+  readList,
   readSet,
   readStatement,
   runTests,
+  samePath,
+  saveList,
   saveMyTests,
   saveStatement,
+  searchList,
   starterOf,
   switchLanguage,
   verdictText,
@@ -42,6 +50,7 @@ import { View } from "./views.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HELPER = "2.6.0";
 const EOLYMP_HELPER = "2.8.1";
+const LOAD_HELPER = "2.10.0";
 const isLc = (p) => p.problem.site === "lc";
 const isEo = (p) => p.problem.site === "eo";
 const settings = () => vscode.workspace.getConfiguration("grind");
@@ -68,13 +77,24 @@ const runOf = (p) => {
 /* ---------- what is on screen ---------- */
 
 const FONT = { min: 10, max: 32, usual: 15 };
-const fontSize = () =>
-  Math.min(
-    FONT.max,
-    Math.max(FONT.min, Number(settings().get("fontSize")) || FONT.usual),
+/** The statement and the tests each have a size of their own. */
+const fontSize = (name) =>
+  Math.min(FONT.max, Math.max(FONT.min, Number(settings().get(name)) || FONT.usual));
+const changeFont = (name, by) =>
+  settings().update(
+    name,
+    Math.min(FONT.max, Math.max(FONT.min, fontSize(name) + (by > 0 ? 1 : -1))),
+    vscode.ConfigurationTarget.Global,
   );
-const changeFont = (by) =>
-  settings().update("fontSize", fontSize() + by, vscode.ConfigurationTarget.Global);
+/** Before 0.11 both had one size: whoever changed it keeps the tests as they were. */
+async function splitFont() {
+  const size = settings().inspect("fontSize")?.globalValue;
+  if (
+    size !== undefined &&
+    settings().inspect("testsFontSize")?.globalValue === undefined
+  )
+    await settings().update("testsFontSize", size, vscode.ConfigurationTarget.Global);
+}
 
 const testsOf = (p) => [
   ...(p.statement?.samples ?? []).map((s, i) => ({ ...s, label: `Sample ${i + 1}` })),
@@ -95,7 +115,9 @@ function draw() {
     problems: single ? [problem] : problems,
     statement,
     ends,
-    fontSize: fontSize(),
+    nav: shown.list ? placeIn(shown.list, problem.id) : null,
+    load: loads.get(keyOf(shown)) ?? null,
+    fontSize: fontSize("fontSize"),
   });
   drawTests();
 }
@@ -107,7 +129,7 @@ function drawTests() {
   const { problem } = shown;
   testsView.post({
     id: keyOf(shown),
-    name: `${problem.index ?? problem.number}. ${problem.name}`,
+    name: `${problem.number ?? (shown.list ? problem.id : problem.index)}. ${problem.name}`,
     site: problem.site ?? "cf",
     params: shown.statement?.params ?? [],
     note: shown.statement?.note ?? "",
@@ -130,7 +152,8 @@ function drawTests() {
           ]
         : [[LANGS[e].id, LANGS[e].name]],
     ),
-    fontSize: fontSize(),
+    load: loads.get(keyOf(shown)) ?? null,
+    fontSize: fontSize("testsFontSize"),
   });
 }
 
@@ -144,20 +167,183 @@ async function follow(editor) {
   if (!editor) return;
   const { uri } = editor.document;
   const found = uri.scheme === "file" ? await findProblem(uri.fsPath) : null;
-  if (vscode.window.activeTextEditor !== editor) return;
+  if (found) await addList(found);
+  // Another file was opened meanwhile; that one is followed on its own. A panel
+  // that took the focus is no reason to leave this one out.
+  const now = vscode.window.activeTextEditor;
+  if (now && now.document.uri.toString() !== uri.toString()) return;
   vscode.commands.executeCommand("setContext", "grind.isProblem", Boolean(found));
   if (!found) return;
   shown = found;
   // From now on a Grind tab can find this window.
-  if (isLc(found) || isEo(found)) leetcode.listen().catch(() => {});
+  leetcode.listen().catch(() => {});
   vscode.commands.executeCommand("setContext", "grind.hasProblem", true);
+  vscode.commands.executeCommand("setContext", "grind.hasList", Boolean(found.list));
+  watch(found.dir);
+  draw();
+  loadMissing(found);
+}
+
+/** Problems opened one by one can be walked through; a contest or room has its tabs. */
+async function addList(p) {
+  p.list = p.single ? await loadList(p.dir, p.problem.site) : null;
+}
+
+/** Reads the problem on screen from the disk again. */
+async function reload() {
+  const p = shown;
+  if (!p) return;
+  const found = await findProblem(p.file);
+  if (found) await addList(found);
+  // You may have gone to another problem while it was read.
+  if (!found || keyOf(shown) !== keyOf(p)) return;
+  shown = found;
   draw();
 }
 
-async function reload() {
+/**
+ * Another VS Code window may be the one that gets the problems from the page, so
+ * what counts is what is on the disk.
+ */
+let watched = { dir: "", watcher: null };
+let saving = 0;
+function watch(dir) {
+  if (watched.watcher && samePath(watched.dir, dir)) return;
+  watched.watcher?.dispose();
+  const watcher = vscode.workspace.createFileSystemWatcher(
+    new vscode.RelativePattern(vscode.Uri.file(path.join(dir, META)), "*.json"),
+  );
+  let soon;
+  const again = () => {
+    clearTimeout(soon);
+    soon = setTimeout(() => saving || reload().catch(() => {}), 150);
+  };
+  watcher.onDidChange(again);
+  watcher.onDidCreate(again);
+  watched = { dir, watcher };
+}
+
+/* ---------- asking an open Grind tab for a problem ---------- */
+
+/** Per problem: being loaded, or why it did not come. `id` is one that has no file yet. */
+const loads = new Map();
+const triedAlone = new Set();
+/** Problems are on their way from the page. */
+let receiving = 0;
+
+/** The page reads and prepares a statement; only it can, in your browser. */
+async function fromPage(site, id, live) {
+  try {
+    return await leetcode.ask({ type: "load", site, problem: id, live });
+  } catch (e) {
+    if (message(e) !== "Unknown work.") throw e;
+    throw new Error(
+      `This needs Grind helper ${LOAD_HELPER} or newer. Update it, then reload the Grind tab.`,
+    );
+  }
+}
+
+/** Gets the statement and tests of a problem again. */
+async function load(p) {
+  const at = keyOf(p);
+  if (loads.get(at)?.busy) return;
+  const show = () => shown && keyOf(shown) === at && draw();
+  loads.set(at, { busy: true, text: "Loading the problem from your Grind tab…" });
+  show();
+  try {
+    const { problem } = p;
+    const live = liveRound(p) ? problem.live : undefined;
+    const { statement } = await fromPage(problem.site ?? "cf", problem.id, live);
+    await saveStatement(p.dir, problem.id, readStatement(statement));
+    loads.delete(at);
+  } catch (e) {
+    loads.set(at, { busy: false, text: message(e) });
+  }
+  if (shown && keyOf(shown) === at) await reload();
+}
+
+/** Once by itself, when a problem is opened that has nothing in it. */
+function loadMissing(p) {
+  if (p.statement || receiving || triedAlone.has(keyOf(p))) return;
+  triedAlone.add(keyOf(p));
+  void load(p);
+}
+
+/** The button: the problem on screen again, or the one that could not be opened. */
+async function loadAgain() {
   if (!shown) return;
-  shown = (await findProblem(shown.file)) ?? shown;
-  draw();
+  const { id } = loads.get(keyOf(shown)) ?? {};
+  return id ? pick(id) : load(shown);
+}
+
+/** No Grind tab is open: opens one, and asks it. */
+async function openGrind() {
+  if (!shown) return;
+  const { id = shown.problem.id } = loads.get(keyOf(shown)) ?? {};
+  const url = `https://jcbnesh.com/grind/solve?site=${shown.problem.site ?? "cf"}&p=${id}`;
+  const chrome = findChrome(settings().get("browser"));
+  if (chrome) spawn(chrome, [url], { detached: true, stdio: "ignore" }).unref();
+  else await vscode.env.openExternal(vscode.Uri.parse(url, true));
+  await loadAgain();
+}
+
+/**
+ * The language of new files: the one you chose last, on the page or here. Not that of
+ * the file on screen, for some LeetCode problems take nothing but JavaScript.
+ */
+const languageKey = (site) => (site === "lc" ? "language-lc" : "language");
+const languageFor = (p) =>
+  context.globalState.get(languageKey(p.problem.site)) ??
+  path.extname(p.file).toLowerCase();
+
+/** Opens a problem of the practice list. Its file is made now, not before. */
+let picking = false;
+async function pick(id) {
+  const from = shown;
+  if (!from?.list || !id || picking) return;
+  picking = true;
+  const at = keyOf(from);
+  try {
+    const known = from.problems.find((p) => p.id === id);
+    let file = known && path.join(from.dir, known.file);
+    if (!file || !existsSync(file)) {
+      let problem = problemOfList(from.list, id);
+      let statement = null;
+      if (!problem) {
+        // LeetCode's starter code is the file, so its page comes first.
+        loads.set(at, { busy: true, text: "Loading the next problem…", id });
+        draw();
+        ({ problem, statement } = await fromPage(from.list.site, id));
+      }
+      const made = await addProblem(from.dir, problem, languageFor(from));
+      if (statement) await saveStatement(from.dir, id, readStatement(statement));
+      file = made.file;
+    }
+    loads.delete(at);
+    // As a preview: going past problems does not leave a row of tabs behind.
+    await vscode.window.showTextDocument(vscode.Uri.file(file), {
+      preview: true,
+      viewColumn: vscode.ViewColumn.One,
+    });
+    await follow(vscode.window.activeTextEditor);
+  } catch (e) {
+    loads.set(at, { busy: false, text: message(e), id });
+    if (shown) draw();
+  } finally {
+    picking = false;
+  }
+}
+const step = (way) => () =>
+  shown?.list ? pick(placeIn(shown.list, shown.problem.id)[way]) : undefined;
+
+function search(query) {
+  if (!shown?.list) return;
+  const solved = new Set(shown.problems.filter((p) => p.solved).map((p) => p.id));
+  problemView.send({
+    type: "found",
+    query,
+    rows: searchList(shown.list, query, { from: shown.problem.id, solved }),
+  });
 }
 
 async function openProblem(file) {
@@ -168,6 +354,8 @@ async function openProblem(file) {
     preview: false,
     viewColumn: vscode.ViewColumn.One,
   });
+  // It may have been open already, and then nothing tells that it is on screen.
+  await follow(vscode.window.activeTextEditor);
 }
 
 /* ---------- problems arriving from the page ---------- */
@@ -201,11 +389,7 @@ async function chooseFolder() {
 
 /** This window shows exactly that folder, not one around it. */
 const isOpen = (dir) =>
-  Boolean(
-    vscode.workspace.workspaceFolders?.some(
-      (f) => path.relative(f.uri.fsPath, dir) === "",
-    ),
-  );
+  Boolean(vscode.workspace.workspaceFolders?.some((f) => samePath(f.uri.fsPath, dir)));
 
 const pendingFile = () => path.join(context.globalStorageUri.fsPath, "pending.json");
 
@@ -242,7 +426,18 @@ async function showFolder(dir, file) {
 async function receive(token) {
   const root = settings().get("folder") || (await chooseFolder());
   if (!root) return;
-  await vscode.window.withProgress(
+  receiving += 1;
+  try {
+    await takeProblems(root, token);
+  } finally {
+    receiving -= 1;
+  }
+  // One that did not come with the others is asked for once more.
+  if (shown) loadMissing(shown);
+}
+
+function takeProblems(root, token) {
+  return vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: "Grind",
@@ -290,6 +485,12 @@ async function receive(token) {
           if (url === "/open") {
             try {
               made = await createSet(root, readSet(body));
+              const list = made.set.single ? readList(body.list) : null;
+              if (list) await saveList(made.dir, list);
+              await context.globalState.update(
+                languageKey(made.set.problems[0].site),
+                made.set.ext,
+              );
             } catch (e) {
               // After the reply. Nothing more will come, so do not go on waiting.
               setTimeout(() => finish(reject, e), 150);
@@ -312,7 +513,8 @@ async function receive(token) {
               message: `${got} of ${total} problems ready`,
               increment: 100 / total,
             });
-            if (shown?.problem.id === body.id && shown.dir === made.dir) await reload();
+            if (shown?.problem.id === body.id && samePath(shown.dir, made.dir))
+              await reload();
             return { ok: true };
           }
           if (url === "/done") {
@@ -488,7 +690,9 @@ async function chooseLanguage(value) {
     await settings().update("submitAs", value, vscode.ConfigurationTarget.Global);
   const id = value === "pypy" ? "python" : value;
   const ext = Object.keys(LANGS).find((e) => LANGS[e].id === id);
-  if (!ext || path.extname(shown.file).toLowerCase() === ext) return;
+  if (!ext) return;
+  await context.globalState.update(languageKey(shown.problem.site), ext);
+  if (path.extname(shown.file).toLowerCase() === ext) return;
   const file = await switchLanguage(shown.dir, shown.problem.id, ext);
   await vscode.window.showTextDocument(vscode.Uri.file(file), {
     preview: false,
@@ -501,7 +705,12 @@ async function changeMyTests(change) {
   shown.mine = change(shown.mine);
   Object.assign(runOf(shown), { results: null, error: "" });
   drawTests();
-  await saveMyTests(shown.dir, shown.problem.id, shown.mine);
+  saving += 1;
+  try {
+    await saveMyTests(shown.dir, shown.problem.id, shown.mine);
+  } finally {
+    saving -= 1;
+  }
 }
 
 /* ---------- submitting ---------- */
@@ -702,7 +911,12 @@ export function activate(ctx) {
     ctx,
     "problem",
     guard(async (m) => {
-      if (m.font) return changeFont(m.font > 0 ? 1 : -1);
+      if (m.font) return changeFont("fontSize", m.font);
+      if (m.type === "search") return search(String(m.query).slice(0, 100));
+      if (m.type === "step") return step(m.way === "next" ? "next" : "previous")();
+      if (m.type === "pick") return pick(String(m.id));
+      if (m.type === "reload") return loadAgain();
+      if (m.type === "grind") return openGrind();
       const p = shown?.problems.find((x) => x.id === m.open);
       if (p)
         await vscode.window.showTextDocument(
@@ -731,7 +945,8 @@ export function activate(ctx) {
     guard(async (m) => {
       if (m.type === "run") return run();
       if (m.type === "submit") return submit();
-      if (m.type === "font") return changeFont(m.by > 0 ? 1 : -1);
+      if (m.type === "font") return changeFont("testsFontSize", m.by);
+      if (m.type === "reload") return loadAgain();
       if (m.type === "lang") return chooseLanguage(m.value);
       if (m.type === "add")
         return changeMyTests((t) => [
@@ -751,6 +966,10 @@ export function activate(ctx) {
     vscode.window.registerWebviewViewProvider("grind.tests", testsView),
     vscode.commands.registerCommand("grind.run", guard(run)),
     vscode.commands.registerCommand("grind.submit", guard(submit)),
+    vscode.commands.registerCommand("grind.next", guard(step("next"))),
+    vscode.commands.registerCommand("grind.previous", guard(step("previous"))),
+    vscode.commands.registerCommand("grind.reload", guard(loadAgain)),
+    { dispose: () => watched.watcher?.dispose() },
     vscode.commands.registerCommand("grind.chooseFolder", guard(chooseFolder)),
     vscode.window.registerUriHandler({
       handleUri: guard(async (uri) => {
@@ -765,15 +984,29 @@ export function activate(ctx) {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (
         e.affectsConfiguration("grind.submitAs") ||
-        e.affectsConfiguration("grind.fontSize")
+        e.affectsConfiguration("grind.fontSize") ||
+        e.affectsConfiguration("grind.testsFontSize")
       )
         draw();
     }),
   );
+  guard(splitFont)();
   guard(follow)(vscode.window.activeTextEditor);
   guard(takePending)();
   // For the tests in scripts/.
-  return { receive, state: () => ({ shown, run: shown && runOf(shown) }), run, submit };
+  return {
+    receive,
+    state: () => ({
+      shown,
+      run: shown && runOf(shown),
+      load: shown && loads.get(keyOf(shown)),
+    }),
+    run,
+    submit,
+    pick,
+    step,
+    loadAgain,
+  };
 }
 
 export function deactivate() {

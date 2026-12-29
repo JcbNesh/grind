@@ -242,7 +242,13 @@ function show(s) {
           className: "muted",
           textContent: s.loaded
             ? "This problem has no example tests. Add your own below."
-            : "The tests come together with the statement.",
+            : (s.load?.text ?? "The tests are not here yet."),
+        }),
+    s.tests.length || s.loaded || s.load?.busy
+      ? ""
+      : el("button", {
+          textContent: "Load them again",
+          onclick: () => send("reload"),
         }),
     add,
   );

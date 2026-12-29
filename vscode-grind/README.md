@@ -8,14 +8,17 @@ This extension works together with that site and a small browser helper. It does
 
 ## Set up, once
 
-1. Follow the steps on [jcbnesh.com/grind/setup](https://jcbnesh.com/grind/setup). They add the Grind helper (a Tampermonkey script, 2.8.1 or newer) to Chrome.
+1. Follow the steps on [jcbnesh.com/grind/setup](https://jcbnesh.com/grind/setup). They add the Grind helper (a Tampermonkey script, 2.10.0 or newer) to Chrome.
 2. Log in to codeforces.com, leetcode.com or eolymp.com in the same Chrome.
 
 ## Use
 
 1. On the site, open a problem, contest or room, press **VS Code** and choose a language. A problem gives one file; a contest or room gives one for each of its problems.
-2. Write the solution and press **Run tests** (Ctrl+Alt+R). You can add tests of your own.
-3. Press **Submit** (Ctrl+Enter in the code, or Ctrl+Alt+S). The verdict shows up here, and your accepted code on the site.
+2. From a practice problem you can go on without the site: **‹ ›** above the statement walk through the set you chose there (say, 800–900), and the search finds any problem by name or ID. A file is made only for the problem you pick. Keep a Grind tab open in Chrome: the statements come through it.
+3. Write the solution and press **Run tests** (Ctrl+Alt+R). You can add tests of your own.
+4. Press **Submit** (Ctrl+Enter in the code, or Ctrl+Alt+S). The verdict shows up here, and your accepted code on the site.
+
+If a statement or its tests are missing, **⟳** above the statement loads them again. The statement and the tests each have a text size of their own (**A− A+**).
 
 **Submit sends your code at once, without asking.** In a live round a wrong answer can cost a penalty.
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Grind helper (jcbnesh.com)
 // @namespace    https://jcbnesh.com/grind
-// @version      2.9.0
+// @version      2.9.1
 // @description  Lets jcbnesh.com/grind read Codeforces, LeetCode and Eolymp problems, run and submit your code, from your own logged-in browser. Your login never leaves this browser.
 // @author       jcbnesh
 // @match        https://jcbnesh.com/grind*
@@ -56,7 +56,7 @@
  */
 (function () {
   "use strict";
-  const VERSION = "2.9.0";
+  const VERSION = "2.9.1";
   const CF = "https://codeforces.com";
   const PENDING = "grind-pending-submit";
   const CODES = "grind-own-codes";
@@ -1261,16 +1261,24 @@
     return { username: username, pages: pages, tried: Array.from(tried).filter(function (id) { return !solved.has(id); }) };
   }
 
-  // Your last accepted code for a problem, or the last one sent.
+  // Your last accepted code for a problem, or the last one sent. One in a language
+  // Grind's editor has goes first; the list has no code in it, only the submission does.
   async function eoCode(p) {
-    const d = await eoGql('{ submissions(first: 50, filters: { problemId: { in: ["' + eoNumber(p.problem, "problem number") + '"] } }) { nodes { source sourceUrl verdict submittedAt runtime { name } } } }');
+    const d = await eoGql('{ submissions(first: 100, filters: { problemId: { in: ["' + eoNumber(p.problem, "problem number") + '"] } }) { nodes { id verdict submittedAt runtime { name } } } }');
     const list = ((d.submissions && d.submissions.nodes) || []).slice().sort(function (a, b) { return Date.parse(b.submittedAt) - Date.parse(a.submittedAt); });
-    const s = list.find(function (x) { return x.verdict === "ACCEPTED"; }) || list[0];
+    const nameOf = function (x) { return (x.runtime && x.runtime.name) || ""; };
+    const known = function (x) { return /Py|C\+\+|G\+\+|Clang|Kotlin/i.test(nameOf(x)); };
+    const accepted = list.filter(function (x) { return x.verdict === "ACCEPTED"; });
+    const s = accepted.find(known) || accepted[0] || list.find(known) || list[0];
     if (!s) return { found: false };
-    let code = s.source || "";
-    if (!code && /^https:\/\/eolympusercontent\.com\//.test(s.sourceUrl || "")) code = (await request("GET", s.sourceUrl)).text;
+    const one = (await eoAsk("/submissions/" + eoNumber(s.id, "submission"))).submission || {};
+    let code = one.source || "";
+    if (!code && /^https:\/\/eolympusercontent\.com\//.test(one.sourceUrl || "")) {
+      const file = await request("GET", one.sourceUrl).catch(function () { return { status: 0 }; });
+      if (file.status === 200) code = file.text;
+    }
     if (!code) throw new Error("Eolymp did not show the code.");
-    return { found: true, code: code, language: (s.runtime && s.runtime.name) || "", accepted: s.verdict === "ACCEPTED" };
+    return { found: true, code: code, language: nameOf(s) || one.lang || "", accepted: s.verdict === "ACCEPTED" };
   }
 
   const handlers = {

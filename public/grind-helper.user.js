@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Grind helper (jcbnesh.com)
 // @namespace    https://jcbnesh.com/grind
-// @version      2.8.2
+// @version      2.9.0
 // @description  Lets jcbnesh.com/grind read Codeforces, LeetCode and Eolymp problems, run and submit your code, from your own logged-in browser. Your login never leaves this browser.
 // @author       jcbnesh
 // @match        https://jcbnesh.com/grind*
@@ -56,7 +56,7 @@
  */
 (function () {
   "use strict";
-  const VERSION = "2.8.2";
+  const VERSION = "2.9.0";
   const CF = "https://codeforces.com";
   const PENDING = "grind-pending-submit";
   const CODES = "grind-own-codes";
@@ -1239,6 +1239,28 @@
     return last;
   }
 
+  /**
+   * Problems you sent something to and never got accepted; Eolymp shows those to you
+   * alone. For the marks in a list, so it never opens a tab.
+   */
+  async function eoTried(p) {
+    const member = eoNumber(p.member, "member");
+    const tried = new Set(), solved = new Set();
+    let username = "", pages = 0, total = 1;
+    while (pages < 20 && pages * 100 < total) {
+      const d = await eoGql('{ viewer { nickname } submissions(first: 100, offset: ' + pages * 100 + ', filters: { memberId: { in: ["' + member + '"] } }) { totalCount nodes { verdict problem { id } } } }', true);
+      username = (d.viewer && d.viewer.nickname) || "";
+      const got = d.submissions || {};
+      total = got.totalCount || 0;
+      pages++;
+      for (const s of got.nodes || []) {
+        if (!s.problem || !s.verdict || s.verdict === "NO_VERDICT") continue;
+        (s.verdict === "ACCEPTED" ? solved : tried).add(String(s.problem.id));
+      }
+    }
+    return { username: username, pages: pages, tried: Array.from(tried).filter(function (id) { return !solved.has(id); }) };
+  }
+
   // Your last accepted code for a problem, or the last one sent.
   async function eoCode(p) {
     const d = await eoGql('{ submissions(first: 50, filters: { problemId: { in: ["' + eoNumber(p.problem, "problem number") + '"] } }) { nodes { source sourceUrl verdict submittedAt runtime { name } } } }');
@@ -1252,7 +1274,7 @@
   }
 
   const handlers = {
-    eoContest: eoContest, eoJoin: eoJoin, eoJoined: eoJoined, eoStatement: eoStatement, eoStatus: eoStatus, eoSubmit: eoSubmit, eoVerdict: eoVerdict, eoCode: eoCode,
+    eoContest: eoContest, eoJoin: eoJoin, eoJoined: eoJoined, eoStatement: eoStatement, eoStatus: eoStatus, eoSubmit: eoSubmit, eoVerdict: eoVerdict, eoCode: eoCode, eoTried: eoTried,
     statement: statement, submit: submit, prepare: prepare, wait: wait, recent: recent,
     registered: registered, my: my, cfMyRow: cfMyRow, cfCode: cfCode,
     lcStatus: lcStatus, lcSolved: lcSolved, lcQuestion: lcQuestion, lcRun: lcRun, lcSubmit: lcSubmit,

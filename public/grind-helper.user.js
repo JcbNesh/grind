@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Grind helper (jcbnesh.com)
 // @namespace    https://jcbnesh.com/grind
-// @version      2.10.1
+// @version      2.10.2
 // @description  Lets jcbnesh.com/grind read Codeforces, LeetCode and Eolymp problems, run and submit your code, from your own logged-in browser. Your login never leaves this browser.
 // @author       jcbnesh
 // @match        https://jcbnesh.com/grind*
@@ -56,7 +56,7 @@
  */
 (function () {
   "use strict";
-  const VERSION = "2.10.1";
+  const VERSION = "2.10.2";
   const CF = "https://codeforces.com";
   const PENDING = "grind-pending-submit";
   const CODES = "grind-own-codes";
@@ -517,6 +517,16 @@
     return false;
   }
 
+  /**
+   * The page of this tab can prepare statements, and has said so. Chrome brings old
+   * tabs back from its cache, with a page from before it learned that.
+   */
+  let canLoad = false;
+  /** Able to load comes first; of two alike, the one with the newer helper. */
+  function betterThan(lead) {
+    return canLoad === Boolean(lead.load) ? isOlder(lead.v) : canLoad;
+  }
+
   function lookForWork() {
     const verdict = GM_getValue(VERDICT, null);
     if (verdict && verdict.at !== heard) {
@@ -527,10 +537,10 @@
     if (!key) return; // VS Code was never used from here
     const now = Date.now();
     const lead = GM_getValue(LEAD, null);
-    // Another tab does it, unless it was opened before an update and runs an older
-    // helper: that one gives way as soon as it sees a new name here.
-    if (lead && lead.id !== ME && now - lead.at < 12000 && !isOlder(lead.v)) return;
-    if (!lead || lead.id !== ME || now - lead.at > 4000) GM_setValue(LEAD, { id: ME, at: now, v: VERSION });
+    // Another tab does it, unless this one is better at it. The other gives way as
+    // soon as it sees a new name here.
+    if (lead && lead.id !== ME && now - lead.at < 12000 && !betterThan(lead)) return;
+    if (!lead || lead.id !== ME || now - lead.at > 4000 || Boolean(lead.load) !== canLoad) GM_setValue(LEAD, { id: ME, at: now, v: VERSION, load: canLoad });
     if (asking || now < restUntil) return;
     asking = true;
     askForWork(key)
@@ -540,7 +550,10 @@
 
   /** VS Code wants a problem. The Grind page reads and prepares those, so it does. */
   const wanted = new Map();
-  function fromPage(job) {
+  async function fromPage(job) {
+    // It says so a moment after it was opened.
+    for (let i = 0; i < 10 && !canLoad; i++) await sleep(400);
+    if (!canLoad) throw new Error("Your Grind tab shows an old copy of the page. Reload it (F5), then try again.");
     return new Promise(function (resolve, reject) {
       const id = Math.random().toString(36).slice(2);
       const late = setTimeout(function () { wanted.delete(id); reject(new Error("The Grind tab did not answer. Reload it, then try again.")); }, 60000);
@@ -1326,6 +1339,7 @@
     if (e.origin !== window.location.origin || !e.data || e.data.source !== "grind-page") return;
     const type = e.data.type;
     if (type === "ping") return reply({ type: "hello", version: VERSION });
+    if (type === "can-load") { canLoad = true; return; }
     if (type === "loaded") {
       const take = wanted.get(e.data.reqId);
       return take && take(e.data);

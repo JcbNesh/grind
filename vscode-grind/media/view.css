@@ -30,6 +30,14 @@ button.primary {
 button.primary:hover {
   background: var(--vscode-button-hoverBackground);
 }
+/* Bright green, so it is found at once. */
+button.run {
+  border: 2px solid #22e06b;
+}
+.vscode-light button.run,
+.vscode-high-contrast-light button.run {
+  border-color: #15803d;
+}
 button.link {
   border: 0;
   padding: 0;

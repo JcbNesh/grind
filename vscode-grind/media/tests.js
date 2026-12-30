@@ -197,6 +197,7 @@ function show(s) {
       "div",
       { className: "bar" },
       el("button", {
+        className: "run",
         textContent: !s.running ? "Run tests" : lc ? "Running…" : "Stop",
         title: "Ctrl+Alt+R",
         disabled: s.running ? lc : !s.tests.length,

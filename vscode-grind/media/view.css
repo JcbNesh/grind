@@ -127,22 +127,53 @@ header {
 .trio {
   display: inline-flex;
   gap: 5px;
+  min-width: 0;
+  max-width: 100%;
 }
 .title {
   font-weight: 600;
 }
+.chevron {
+  width: 1.05em;
+  height: 1.05em;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .arrow {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.3em;
+  padding: 0;
   color: var(--green);
   border-color: color-mix(in srgb, var(--green) 45%, transparent);
-  font-weight: 700;
 }
 .arrow:hover:not(:disabled) {
   border-color: var(--green);
   background: var(--glow);
 }
 .place {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* In a narrow panel the name of the set gives way, never an arrow. */
+.place {
+  min-width: 0;
+}
+.place .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.place .chevron {
+  flex: none;
+  width: 0.8em;
+  height: 0.8em;
 }
 .tools {
   display: flex;
@@ -161,14 +192,15 @@ header {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+/* Between the set and the buttons; in a narrow panel it starts the second row. */
 .search {
-  position: relative;
-  margin-top: 8px;
+  flex: 1 1 90px;
+  min-width: 0;
 }
 .search input {
   box-sizing: border-box;
   width: 100%;
-  padding: 5px 12px;
+  padding: 3px 12px;
   color: var(--vscode-input-foreground);
   background: var(--vscode-input-background);
   border: 1px solid color-mix(in srgb, var(--green) 55%, transparent);
@@ -468,6 +500,11 @@ button.run {
 }
 button.run:hover:not(:disabled) {
   background: var(--glow);
+}
+button.next {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 button.submit,
 button.next {

@@ -8,6 +8,22 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 
+/** A drawn arrow: the fonts' own are small and sit too low. */
+function chevron(way) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "chevron");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute(
+    "d",
+    { left: "M15 5l-7 7 7 7", right: "M9 5l7 7-7 7", down: "M5 9l7 7 7-7" }[way],
+  );
+  svg.append(path);
+  return svg;
+}
+
 const font = (by, textContent, title) =>
   el("button", {
     textContent,
@@ -210,15 +226,18 @@ function drawMenu(nav) {
   );
 }
 
-const arrow = (way, textContent, title, on) =>
-  el("button", {
-    className: "arrow",
-    textContent,
-    title,
-    ariaLabel: title,
-    disabled: !on,
-    onclick: () => vscode.postMessage({ type: "step", way }),
-  });
+const arrow = (way, side, title, on) =>
+  el(
+    "button",
+    {
+      className: "arrow",
+      title,
+      ariaLabel: title,
+      disabled: !on,
+      onclick: () => vscode.postMessage({ type: "step", way }),
+    },
+    chevron(side),
+  );
 const ready = el("span", {
   className: "muted",
   title:
@@ -230,13 +249,18 @@ function navRow(nav) {
   place.replaceChildren(
     el("b", { textContent: `${nav.at || "–"} / ${nav.of}` }),
     el("span", { className: "muted", textContent: ` · ${nav.label} ` }),
-    "▾",
+    chevron("down"),
   );
   place.title = nav.at ? "The problems of your set" : "This problem is not in your set";
   return [
-    arrow("previous", "‹", "Previous problem", nav.previous),
+    arrow("previous", "left", "Previous problem", nav.previous),
     place,
-    arrow("next", "›", nav.skip ? "Next unsolved problem" : "Next problem", nav.next),
+    arrow(
+      "next",
+      "right",
+      nav.skip ? "Next unsolved problem" : "Next problem",
+      nav.next,
+    ),
   ];
 }
 function progressRow(nav) {
@@ -447,10 +471,11 @@ function show(data) {
         ...(nav
           ? [el("span", { className: "trio" }, ...navRow(nav))]
           : [el("span", { className: "title", textContent: title })]),
+        nav ? el("div", { className: "search" }, field) : "",
         tools,
         nav ? menu : "",
+        nav ? drop : "",
       ),
-      nav ? el("div", { className: "search" }, field, drop) : "",
       nav ? progressRow(nav) : "",
       problems.length > 1 ? tabs : "",
     ),

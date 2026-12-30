@@ -9,6 +9,22 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 
+/** A drawn arrow: the fonts' own are small and sit too low. */
+function chevron(way) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "chevron");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute(
+    "d",
+    { left: "M15 5l-7 7 7 7", right: "M9 5l7 7-7 7", down: "M5 9l7 7 7-7" }[way],
+  );
+  svg.append(path);
+  return svg;
+}
+
 const LABEL = {
   ok: ["ok", "✓ Passed"],
   wrong: ["bad", "✗ Wrong answer"],
@@ -221,12 +237,16 @@ function show(s) {
       lang,
       status,
       won && s.next
-        ? el("button", {
-            className: "next",
-            textContent: "Next ›",
-            title: "The next problem",
-            onclick: () => send("next"),
-          })
+        ? el(
+            "button",
+            {
+              className: "next",
+              title: "The next problem",
+              onclick: () => send("next"),
+            },
+            "Next",
+            chevron("right"),
+          )
         : "",
       font(-1, "A−", "Smaller text"),
       font(1, "A+", "Larger text"),

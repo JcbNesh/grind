@@ -18,7 +18,7 @@ import { openBridge } from "./bridge.js";
 
 /** Where the helper looks for work. One for all VS Code windows. */
 export const WORK_PORT = 41881;
-const HELPER = "2.10.0";
+const HELPER = "2.11.0";
 const NOBODY = `No Grind tab is connected. Open jcbnesh.com/grind in Chrome, or click its tab, and try again (helper ${HELPER} or newer).`;
 
 const siteOf = (work) => (work.type === "eoSubmit" ? "Eolymp" : "LeetCode");
@@ -152,6 +152,8 @@ export function leetCode({
 
   return {
     listen,
+    /** A Grind tab asked this window for work a moment ago. */
+    connected: () => Boolean(bridge) && Date.now() - asked < settle,
     async ask(work) {
       for (let tries = 0; tries < 2; tries++) {
         if (

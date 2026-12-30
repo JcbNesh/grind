@@ -3,7 +3,16 @@
  * tests. Kept apart so `npm run test:vscode` can check it with plain Node.
  */
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import { compile, runOne, which } from "./build.js";
@@ -102,6 +111,8 @@ const ID = /^\d{1,6}[A-Z]\d?$/;
 const EOLYMP_ID = /^eo(\d{1,7}|[a-z0-9]{20,40})$/;
 const EOLYMP_REF = /^[a-z0-9]{1,40}$/;
 const SLUG = /^[a-z0-9-]{1,120}$/;
+const ROOM = /^[2-9A-HJKMNP-Z]{4}$/;
+const LANGUAGE = /^[a-z]{2}$/;
 const text = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 
 /** What LeetCode calls this file's language in this problem; "" when it does not take it. */
@@ -199,6 +210,8 @@ export function readSet(body) {
     ext: Object.keys(LANGS).find((e) => LANGS[e].id === body.lang) ?? DEFAULT_EXT,
     // Problems opened one by one share a folder but are not a set.
     single: body.single === true,
+    // A race: its room's code, for the scoreboard.
+    room: ROOM.test(body.room ?? "") ? body.room : "",
     // When the round or race is over, in ms; 0 when it has no clock.
     ends: Number.isFinite(body.ends) ? body.ends : 0,
     current: problems.some((p) => p.id === body.current)
@@ -230,6 +243,9 @@ export function readStatement(s) {
       cases: list(x?.cases, 5000).map((n) => Number(n) || 0),
     })),
     files: text(s?.files, 120),
+    // Eolymp: the language it is in, and the others there are.
+    language: LANGUAGE.test(s?.language ?? "") ? s.language : "",
+    languages: list(s?.languages, 30).filter((l) => LANGUAGE.test(l)),
   };
 }
 
@@ -311,7 +327,13 @@ export async function createSet(root, set) {
     });
     await makeFile(dir, entry);
   }
-  await writeJson(setFile(dir), { title: set.title, single, ends: set.ends, problems });
+  await writeJson(setFile(dir), {
+    title: set.title,
+    single,
+    ends: set.ends,
+    room: set.room,
+    problems,
+  });
   return {
     dir,
     file: path.join(dir, problems.find((p) => p.id === set.current).file),
@@ -344,15 +366,19 @@ export function readList(list) {
     ]);
   if (!all.length) return null;
   const known = new Set(all.map((r) => r[0]));
+  const ids = (v) =>
+    (Array.isArray(v) ? v : []).slice(0, LIST_MAX).filter((id) => known.has(id));
   return {
     site: list.site,
     label: text(list.label, 120),
     all,
-    set: (Array.isArray(list.set) ? list.set : [])
-      .slice(0, LIST_MAX)
-      .filter((id) => known.has(id)),
+    set: ids(list.set),
+    /** Solved on the day it came, and that day. */
+    today: { day: dayOf(), ids: ids(list.today) },
   };
 }
+export const dayOf = (at = new Date()) =>
+  [at.getFullYear(), at.getMonth() + 1, at.getDate()].join("-");
 
 export async function saveList(dir, list) {
   await mkdir(path.dirname(listFile(dir, list.site)), { recursive: true });
@@ -370,15 +396,68 @@ export async function loadList(dir, site = "cf") {
   return lastList.list;
 }
 
-/** Where a problem stands in the set, and its neighbours. Outside of it, the first is next. */
-export function placeIn(list, id) {
+/** What is solved of the list: as the page knew it, and since then here. */
+export const solvedOf = (list, problems = []) =>
+  new Set([
+    ...list.all.filter((r) => r[4]).map((r) => r[0]),
+    ...problems.filter((p) => p.solved).map((p) => p.id),
+  ]);
+
+/**
+ * Where a problem stands in the set, and its neighbours. Outside of it, the first is
+ * next. `skip`: next is the next one not solved; back is always the one before.
+ */
+export function placeIn(list, id, { solved = new Set(), skip = false } = {}) {
   const at = list.set.indexOf(id);
   return {
     at: at + 1,
     of: list.set.length,
     label: list.label,
     previous: at > 0 ? list.set[at - 1] : "",
-    next: list.set[at + 1] ?? "",
+    next: list.set.slice(at + 1).find((x) => !skip || !solved.has(x)) ?? "",
+    solved: list.set.filter((x) => solved.has(x)).length,
+  };
+}
+
+/** The next ones not solved, for getting them ready. */
+export const aheadOf = (list, id, solved, count) =>
+  list.set
+    .slice(list.set.indexOf(id) + 1)
+    .filter((x) => !solved.has(x))
+    .slice(0, count);
+
+/** Any of the set that is not solved and not this one; "" when there is none. */
+export function randomOf(list, id, solved, random = Math.random) {
+  const left = list.set.filter((x) => x !== id && !solved.has(x));
+  return left[Math.floor(random() * left.length)] ?? "";
+}
+
+const DIFFICULTIES = ["Easy", "Medium", "Hard"];
+/** What a set can be made of: ratings, or LeetCode's difficulties. */
+export const levelsOf = (list) =>
+  list.site === "lc"
+    ? DIFFICULTIES
+    : [...new Set(list.all.map((r) => Number(r[3])).filter((n) => n > 0))].sort(
+        (a, b) => a - b,
+      );
+
+/** Another set out of the same problems, in the order the page has them. */
+export function chooseSet(list, { from, to, level }) {
+  if (list.site === "lc") {
+    const one = DIFFICULTIES.includes(level) ? level : "";
+    return {
+      ...list,
+      label: one || "All difficulties",
+      set: list.all.filter((r) => !one || r[3] === one).map((r) => r[0]),
+    };
+  }
+  const [a, b] = [Number(from) || 0, Number(to) || 0].sort((x, y) => x - y);
+  return {
+    ...list,
+    label: a === b ? `${a}` : `${a}–${b}`,
+    set: list.all
+      .filter((r) => Number(r[3]) >= a && Number(r[3]) <= b)
+      .map((r) => r[0]),
   };
 }
 
@@ -394,7 +473,8 @@ export function searchList(
   const inSet = new Set(list.set);
   let rows;
   if (q) {
-    const rank = (r) => (r[1].toLowerCase() === q ? 0 : inSet.has(r[0]) ? 1 : 2);
+    const exact = (r) => r[1].toLowerCase() === q || r[2].toLowerCase() === q;
+    const rank = (r) => (exact(r) ? 0 : inSet.has(r[0]) ? 1 : 2);
     rows = list.all
       .filter((r) => r[1].toLowerCase().includes(q) || r[2].toLowerCase().includes(q))
       .map((r) => [rank(r), r])
@@ -423,6 +503,90 @@ export function problemOfList(list, id) {
   if (list.site === "eo") return { site: "eo", id, number, name, solved: solved === 1 };
   const [, contestId, index] = /^(\d+)([A-Z]\d?)$/.exec(id);
   return { contestId: Number(contestId), index, name, solved: solved === 1 };
+}
+
+/* LeetCode's starter code, fetched ahead: a file can be made without the page. */
+const headFile = (dir, id) => path.join(dir, META, "heads", `${id}.json`);
+export async function saveHead(dir, problem) {
+  await mkdir(path.dirname(headFile(dir, "x")), { recursive: true });
+  await writeJson(headFile(dir, problem.slug), problem);
+}
+export const loadHead = (dir, id) => readJson(headFile(dir, id));
+
+/** Its statement is here, so it opens without the browser. */
+export const isReady = (dir, site, id) =>
+  existsSync(problemFile(dir, id)) && (site !== "lc" || existsSync(headFile(dir, id)));
+
+/** Each site's practice problems have a folder of their own. */
+export const PRACTICE = {
+  cf: "Codeforces practice",
+  eo: "Eolymp practice",
+  lc: "LeetCode practice",
+};
+
+/**
+ * Before 0.12 Codeforces and Eolymp shared the folder "Practice". Moves what Grind
+ * made there to the two new ones. Nothing is overwritten: a file whose name is taken
+ * stays where it is, and so does everything Grind does not know. Says how many moved.
+ */
+export async function splitPractice(root) {
+  const old = path.join(root, "Practice");
+  const set = await readJson(setFile(old));
+  if (!Array.isArray(set?.problems) || set.single !== true) return 0;
+  // Two windows may start at once.
+  const lock = path.join(old, META, "moving");
+  try {
+    await mkdir(lock);
+  } catch {
+    const made = await stat(lock).catch(() => null);
+    if (!made || Date.now() - made.mtimeMs < 60_000) return 0;
+  }
+  let moved = 0;
+  const move = async (from, to) => {
+    if (!existsSync(from) || existsSync(to)) return !existsSync(from);
+    await rename(from, to);
+    return true;
+  };
+  try {
+    const files = await readdir(old);
+    const stay = [];
+    for (const site of ["cf", "eo"]) {
+      const mine = set.problems.filter((p) => (p.site ?? "cf") === site);
+      if (!mine.length) continue;
+      const dir = path.join(root, PRACTICE[site]);
+      await mkdir(path.join(dir, META, "lists"), { recursive: true });
+      const there = (await readJson(setFile(dir)))?.problems ?? [];
+      for (const p of mine) {
+        const stem = stemOf(String(p.file));
+        let all = true;
+        for (const f of files.filter((f) => langOf(f) && stemOf(f) === stem)) {
+          const done = await move(path.join(old, f), path.join(dir, f));
+          if (done) moved += 1;
+          all &&= done;
+        }
+        if (all) await move(problemFile(old, p.id), problemFile(dir, p.id));
+        else stay.push(p);
+        const had = there.find((x) => x.id === p.id);
+        if (had) had.solved ||= p.solved;
+        else if (all) there.push(p);
+      }
+      await writeJson(setFile(dir), {
+        title: PRACTICE[site],
+        single: true,
+        ends: 0,
+        room: "",
+        problems: there,
+      });
+      await move(listFile(old, site), listFile(dir, site));
+    }
+    if (stay.length) await writeJson(setFile(old), { ...set, problems: stay });
+    else await rm(setFile(old), { force: true });
+  } finally {
+    // Only what is empty goes.
+    for (const d of [lock, path.join(old, META, "lists"), path.join(old, META), old])
+      await rmdir(d).catch(() => {});
+  }
+  return moved;
 }
 
 /** Makes the file of one more practice problem, in this language when it can be. */
@@ -465,6 +629,7 @@ export async function findProblem(file) {
     title: set.title,
     single: set.single === true,
     ends: Number(set.ends) || 0,
+    room: ROOM.test(set.room ?? "") ? set.room : "",
     problems: set.problems,
     problem,
     statement: data,

@@ -7,7 +7,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,28 +18,39 @@ import { OPEN_PORTS, TOKEN, openBridge } from "./bridge.js";
 import {
   LANGS,
   META,
+  PRACTICE,
   addProblem,
+  aheadOf,
   apiVerdict,
+  chooseSet,
   countdown,
   createSet,
+  dayOf,
   extsOf,
   findChrome,
   findProblem,
+  isReady,
   langOf,
   leetcodeLang,
+  levelsOf,
+  loadHead,
   loadList,
   markSolved,
   placeIn,
   problemOfList,
+  randomOf,
   readList,
   readSet,
   readStatement,
   runTests,
   samePath,
+  saveHead,
   saveList,
   saveMyTests,
   saveStatement,
   searchList,
+  solvedOf,
+  splitPractice,
   starterOf,
   switchLanguage,
   verdictText,
@@ -50,7 +61,9 @@ import { View } from "./views.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HELPER = "2.6.0";
 const EOLYMP_HELPER = "2.8.1";
-const LOAD_HELPER = "2.10.0";
+const LOAD_HELPER = "2.11.0";
+/** So many problems of the set are fetched ahead, one every few seconds. */
+const AHEAD = 10;
 const isLc = (p) => p.problem.site === "lc";
 const isEo = (p) => p.problem.site === "eo";
 const settings = () => vscode.workspace.getConfiguration("grind");
@@ -73,6 +86,58 @@ const runOf = (p) => {
     runs.set(key, { results: null, running: null, error: "", submit: null });
   return runs.get(key);
 };
+
+/* ---------- the practice set ---------- */
+
+const skipsSolved = () => context.globalState.get("skip-solved") !== false;
+const siteOf = (p) => p.problem.site ?? "cf";
+
+/** What was accepted here today, by site. */
+const todayOf = (site) => {
+  const kept = context.globalState.get("today");
+  return kept?.day === dayOf() ? (kept.ids[site] ?? []) : [];
+};
+async function noteToday(p) {
+  const site = siteOf(p);
+  const kept = context.globalState.get("today");
+  const ids = kept?.day === dayOf() ? kept.ids : {};
+  if (ids[site]?.includes(p.problem.id)) return;
+  await context.globalState.update("today", {
+    day: dayOf(),
+    ids: { ...ids, [site]: [...(ids[site] ?? []), p.problem.id] },
+  });
+}
+
+/** Everything the row above a practice statement shows; null without a set. */
+function navOf(p) {
+  const { list, problem } = p;
+  if (!list) return null;
+  const skip = skipsSolved();
+  const today = list.today?.day === dayOf() ? list.today.ids : [];
+  return {
+    ...placeIn(list, problem.id, { solved: p.done, skip }),
+    skip,
+    site: list.site,
+    levels: levelsOf(list),
+    today: new Set([...today, ...todayOf(list.site)]).size,
+    ready: readyAhead(p),
+  };
+}
+const readyAhead = (p) =>
+  aheadOf(p.list, p.problem.id, p.done, AHEAD).filter((id) =>
+    isReady(p.dir, p.list.site, id),
+  ).length;
+
+/** Another set, chosen here: ratings, or a LeetCode difficulty. */
+async function changeSet(choice) {
+  const p = shown;
+  if (!p?.list) return;
+  const list = chooseSet(p.list, choice);
+  if (!list.set.length) return;
+  await saveList(p.dir, list);
+  await reload();
+  prepareAhead();
+}
 
 /* ---------- what is on screen ---------- */
 
@@ -125,7 +190,10 @@ function draw() {
     problems: single ? [problem] : problems,
     statement,
     ends,
-    nav: shown.list ? placeIn(shown.list, problem.id) : null,
+    nav: navOf(shown),
+    // Eolymp has its statements in several languages.
+    languages: isEo(shown) ? (statement?.languages ?? []) : [],
+    room: shown.room ? { code: shown.room, ...race } : null,
     load: loads.get(keyOf(shown)) ?? null,
     fontSize: fontSize("fontSize"),
   });
@@ -149,6 +217,8 @@ function drawTests() {
     running: Boolean(run.running),
     error: run.error,
     submit: run.submit,
+    solved: Boolean(problem.solved || shown.done?.has(problem.id)),
+    next: Boolean(nextOf(shown)),
     lang: { name: lang.name, built: Boolean(lang.build) },
     // One list for both: Python has two compilers on Codeforces.
     choice: isLc(shown)
@@ -165,6 +235,16 @@ function drawTests() {
     load: loads.get(keyOf(shown)) ?? null,
     fontSize: fontSize("testsFontSize"),
   });
+}
+
+/** Where to go once this one is accepted: on in the set, or to what is left of a round. */
+function nextOf(p) {
+  if (p.list)
+    return placeIn(p.list, p.problem.id, { solved: p.done, skip: skipsSolved() }).next;
+  if (p.single) return "";
+  const at = p.problems.findIndex((x) => x.id === p.problem.id);
+  const order = [...p.problems.slice(at + 1), ...p.problems.slice(0, at)];
+  return order.find((x) => !x.solved)?.id ?? "";
 }
 
 /** Draws only when `p` is still the problem on screen. */
@@ -190,13 +270,18 @@ async function follow(editor) {
   vscode.commands.executeCommand("setContext", "grind.hasProblem", true);
   vscode.commands.executeCommand("setContext", "grind.hasList", Boolean(found.list));
   watch(found.dir);
+  tickFiles(found.dir, found.problems);
   draw();
   loadMissing(found);
+  prepareAhead();
+  followRace();
 }
 
 /** Problems opened one by one can be walked through; a contest or room has its tabs. */
 async function addList(p) {
   p.list = p.single ? await loadList(p.dir, p.problem.site) : null;
+  p.done = p.list ? solvedOf(p.list, p.problems) : null;
+  if (p.done?.has(p.problem.id)) p.problem.solved = true;
 }
 
 /** Reads the problem on screen from the disk again. */
@@ -208,7 +293,44 @@ async function reload() {
   // You may have gone to another problem while it was read.
   if (!found || keyOf(shown) !== keyOf(p)) return;
   shown = found;
+  tickFiles(found.dir, found.problems);
   draw();
+}
+
+/** A green ✓ beside the files of solved problems, in VS Code's own file list. */
+const ticked = new Map();
+const tickChanged = new vscode.EventEmitter();
+function tickFiles(dir, problems) {
+  const names = problems
+    .filter((p) => p.solved)
+    .map((p) => path.basename(p.file, path.extname(p.file)).toLowerCase());
+  const before = ticked.get(dir.toLowerCase());
+  if (before && before.size === names.length && names.every((n) => before.has(n)))
+    return;
+  ticked.set(dir.toLowerCase(), new Set(names));
+  tickChanged.fire(undefined);
+}
+const ticks = {
+  onDidChangeFileDecorations: tickChanged.event,
+  provideFileDecoration(uri) {
+    if (uri.scheme !== "file") return undefined;
+    const name = path.basename(uri.fsPath, path.extname(uri.fsPath)).toLowerCase();
+    if (!ticked.get(path.dirname(uri.fsPath).toLowerCase())?.has(name))
+      return undefined;
+    return {
+      badge: "✓",
+      tooltip: "Solved",
+      color: new vscode.ThemeColor("charts.green"),
+    };
+  },
+};
+async function tickOpenFolders() {
+  for (const f of vscode.workspace.workspaceFolders ?? []) {
+    const set = await readFile(path.join(f.uri.fsPath, META, "set.json"), "utf8")
+      .then(JSON.parse)
+      .catch(() => null);
+    if (Array.isArray(set?.problems)) tickFiles(f.uri.fsPath, set.problems);
+  }
 }
 
 /**
@@ -224,7 +346,10 @@ function watch(dir) {
     new vscode.RelativePattern(vscode.Uri.file(path.join(dir, META)), "*.json"),
   );
   let soon;
-  const again = () => {
+  const again = (uri) => {
+    // Problems got ready for later say nothing about the one on screen.
+    const name = path.basename(uri.fsPath, ".json");
+    if (name !== "set" && name !== shown?.problem.id) return;
     clearTimeout(soon);
     soon = setTimeout(() => saving || reload().catch(() => {}), 150);
   };
@@ -244,7 +369,13 @@ let receiving = 0;
 /** The page reads and prepares a statement; only it can, in your browser. */
 async function fromPage(site, id, live) {
   try {
-    return await leetcode.ask({ type: "load", site, problem: id, live });
+    return await leetcode.ask({
+      type: "load",
+      site,
+      problem: id,
+      live,
+      language: site === "eo" ? context.globalState.get("eolymp-language") : undefined,
+    });
   } catch (e) {
     if (message(e) !== "Unknown work.") throw e;
     throw new Error(
@@ -272,12 +403,112 @@ async function load(p) {
   if (shown && keyOf(shown) === at) await reload();
 }
 
-/** Once by itself, when a problem is opened that has nothing in it. */
+/** Once by itself, when a problem is opened that has nothing in it, or another language. */
 function loadMissing(p) {
-  if (p.statement || receiving || triedAlone.has(keyOf(p))) return;
-  triedAlone.add(keyOf(p));
+  const wanted = isEo(p) && context.globalState.get("eolymp-language");
+  const { language, languages = [] } = p.statement ?? {};
+  const foreign = wanted && language !== wanted && languages.includes(wanted);
+  if ((p.statement && !foreign) || receiving) return;
+  if (foreign && !leetcode.connected()) return; // still good to read
+  const once = `${keyOf(p)} ${foreign ? wanted : ""}`;
+  if (triedAlone.has(once)) return;
+  triedAlone.add(once);
   void load(p);
 }
+
+/** Eolymp's statements in another language, from now on. */
+async function readIn(language) {
+  if (!shown || !shown.statement?.languages?.includes(language)) return;
+  await context.globalState.update("eolymp-language", language);
+  await load(shown);
+}
+
+/**
+ * Gets the next problems of the set while a Grind tab is there, so Next is instant and
+ * works without the tab too. Only their statements: a file is made for what you open.
+ * Slowly, one at a time, and never in the way of a run or a submission.
+ */
+let aheadTimer;
+let aheadRest = 0;
+function prepareAhead(ms = 1500) {
+  clearTimeout(aheadTimer);
+  if (!shown?.list) return;
+  aheadTimer = setTimeout(() => getAhead().catch(() => {}), ms);
+}
+async function getAhead() {
+  const p = shown;
+  if (!p?.list) return;
+  const { site } = p.list;
+  const id = aheadOf(p.list, p.problem.id, p.done, AHEAD).find(
+    (x) => !isReady(p.dir, site, x),
+  );
+  if (!id) return;
+  const inUse =
+    receiving ||
+    picking ||
+    [...loads.values()].some((l) => l.busy) ||
+    [...runs.values()].some((r) => r.running || r.submit?.busy);
+  if (inUse || !leetcode.connected() || Date.now() < aheadRest)
+    return prepareAhead(5000);
+  try {
+    const { problem, statement } = await fromPage(site, id);
+    if (problem?.slug === id) await saveHead(p.dir, problem);
+    await saveStatement(p.dir, id, readStatement(statement));
+  } catch {
+    // The site or the tab has had enough for now.
+    aheadRest = Date.now() + 60_000;
+  }
+  if (shown?.list && samePath(shown.dir, p.dir))
+    problemView.send({ type: "ready", ready: readyAhead(shown) });
+  prepareAhead(3000);
+}
+
+/* ---------- a race's scoreboard ---------- */
+
+/** What the room's page says; asked while the race is on and this window is in use. */
+let race = { rows: null, over: false, away: false };
+let raceTimer;
+let raceOf = "";
+function followRace() {
+  const room = shown?.room ?? "";
+  if (room !== raceOf) {
+    raceOf = room;
+    race = { rows: null, over: false, away: false };
+  }
+  clearTimeout(raceTimer);
+  if (room && !race.over) raceTimer = setTimeout(() => askRace().catch(() => {}), 300);
+}
+async function askRace() {
+  const room = shown?.room;
+  if (!room) return;
+  let wait = 10_000;
+  if (!vscode.window.state.focused) wait = 5000;
+  else if (!leetcode.connected()) race = { ...race, away: true };
+  else
+    try {
+      const { status, rows } = await leetcode.ask({ type: "room", code: room });
+      if (shown?.room !== room) return;
+      race = { rows: readRows(rows), over: status === "finished", away: false };
+    } catch {
+      race = { ...race, away: true };
+    }
+  if (shown?.room !== room) return;
+  problemView.send({ type: "race", room: { code: room, ...race } });
+  if (!race.over) raceTimer = setTimeout(() => askRace().catch(() => {}), wait);
+}
+/** The page's rows, checked: names in there are other people's words. */
+const readRows = (rows) =>
+  (Array.isArray(rows) ? rows.slice(0, 50) : []).map((r) => ({
+    rank: Number(r.rank) || 0,
+    name: String(r.name).slice(0, 60),
+    me: r.me === true,
+    solved: Number(r.solved) || 0,
+    penalty: Number(r.penalty) || 0,
+    cells: (Array.isArray(r.cells) ? r.cells.slice(0, 20) : []).map((c) => [
+      c?.[0] === null ? null : Number(c?.[0]) || 0,
+      Number(c?.[1]) || 0,
+    ]),
+  }));
 
 /** The button: the problem on screen again, or the one that could not be opened. */
 async function loadAgain() {
@@ -317,7 +548,10 @@ async function pick(id) {
     const known = from.problems.find((p) => p.id === id);
     let file = known && path.join(from.dir, known.file);
     if (!file || !existsSync(file)) {
-      let problem = problemOfList(from.list, id);
+      // LeetCode's may be ready from before; the others need nothing but the list.
+      let problem =
+        problemOfList(from.list, id) ??
+        (isReady(from.dir, from.list.site, id) ? await loadHead(from.dir, id) : null);
       let statement = null;
       if (!problem) {
         // LeetCode's starter code is the file, so its page comes first.
@@ -343,16 +577,33 @@ async function pick(id) {
     picking = false;
   }
 }
-const step = (way) => () =>
-  shown?.list ? pick(placeIn(shown.list, shown.problem.id)[way]) : undefined;
+/** On to the next one, back, or to any that is not solved. */
+const step = (way) => () => {
+  if (!shown) return undefined;
+  const { list, problem, problems, done, dir } = shown;
+  if (list) {
+    if (way === "random") return pick(randomOf(list, problem.id, done));
+    return pick(placeIn(list, problem.id, { solved: done, skip: skipsSolved() })[way]);
+  }
+  const at = problems.findIndex((x) => x.id === problem.id);
+  const id = way === "next" ? nextOf(shown) : problems[at - 1]?.id;
+  const to = problems.find((x) => x.id === id);
+  return to && openFile(path.join(dir, to.file));
+};
+const openFile = (file) =>
+  vscode.window.showTextDocument(vscode.Uri.file(file), { preview: false });
 
+/** What is typed, or with `query` null the set itself from this problem on. */
 function search(query) {
   if (!shown?.list) return;
-  const solved = new Set(shown.problems.filter((p) => p.solved).map((p) => p.id));
   problemView.send({
     type: "found",
     query,
-    rows: searchList(shown.list, query, { from: shown.problem.id, solved }),
+    rows: searchList(shown.list, query ?? "", {
+      from: shown.problem.id,
+      solved: shown.done,
+      max: query === null ? 200 : 40,
+    }),
   });
 }
 
@@ -413,7 +664,8 @@ async function takePending() {
   }
   if (!isOpen(path.dirname(job.file))) return;
   await rm(pendingFile(), { force: true });
-  if (Date.now() - job.at < 120_000) await openProblem(job.file);
+  if (Date.now() - job.at < 120_000 && existsSync(job.file))
+    await openProblem(job.file);
 }
 
 /** Opens the set's own folder, not the one that holds all of them. */
@@ -423,13 +675,65 @@ async function showFolder(dir, file) {
   // An empty window or one with another Grind folder is used again; one with a
   // project in it, or with a submission on its way, is left alone.
   const folders = vscode.workspace.workspaceFolders ?? [];
-  const busy =
-    folders.some((f) => !existsSync(path.join(f.uri.fsPath, META, "set.json"))) ||
-    [...runs.values()].some((r) => r.submit?.busy);
+  const ours = (f) =>
+    existsSync(path.join(f.uri.fsPath, META, "set.json")) ||
+    samePath(f.uri.fsPath, path.join(path.dirname(dir), "Practice"));
+  const busy = !folders.every(ours) || [...runs.values()].some((r) => r.submit?.busy);
   await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(dir), {
     forceNewWindow: busy,
     forceReuseWindow: !busy,
   });
+}
+
+/**
+ * Codeforces and Eolymp used to share the folder "Practice". Its files move to the two
+ * new ones; a window that shows it goes on in the one its problem went to.
+ */
+let settled = Promise.resolve();
+/** This window is about to show another folder, and what it began ends with that. */
+let leaving = false;
+const tokenFile = () => path.join(context.globalStorageUri.fsPath, "token.json");
+/** The page called while the window was changing folders: answer it now. */
+async function takeToken() {
+  const job = await readFile(tokenFile(), "utf8")
+    .then(JSON.parse)
+    .catch(() => null);
+  if (!job) return;
+  await rm(tokenFile(), { force: true });
+  if (TOKEN.test(job.token) && Date.now() - job.at < 60_000) await receive(job.token);
+}
+
+async function movePractice() {
+  const root = settings().get("folder");
+  if (!root) return;
+  const old = path.join(root, "Practice");
+  if (!existsSync(path.join(old, META, "set.json"))) {
+    // Left over empty, because a window still had it open. One with a file in it stays.
+    await rmdir(old).catch(() => {});
+    return;
+  }
+  const within = (uri) =>
+    uri.scheme === "file" && samePath(path.dirname(uri.fsPath), old);
+  for (const doc of vscode.workspace.textDocuments)
+    if (doc.isDirty && within(doc.uri) && !(await doc.save())) return;
+  const here = vscode.window.activeTextEditor?.document.uri;
+  const site =
+    here && within(here) && (await findProblem(here.fsPath))?.problem.site === "eo"
+      ? "eo"
+      : "cf";
+  const moved = await splitPractice(root);
+  if (!moved) return;
+  vscode.window.showInformationMessage(
+    `Grind: your practice files are now in "${PRACTICE.cf}" and "${PRACTICE.eo}".`,
+  );
+  const dir = [PRACTICE[site], PRACTICE.cf, PRACTICE.eo]
+    .map((d) => path.join(root, d))
+    .find((d) => existsSync(d));
+  const file = here && path.join(dir, path.basename(here.fsPath));
+  // Problems on their way from the page open their folder themselves.
+  if (!isOpen(old) || receiving) return;
+  leaving = true;
+  await showFolder(dir, file && existsSync(file) ? file : path.join(dir, "-"));
 }
 
 /** vscode://jcbnesh.grind-codeforces-leetcode/open?token=…: the page is about to send problems. */
@@ -438,6 +742,12 @@ async function receive(token) {
   if (!root) return;
   receiving += 1;
   try {
+    await settled;
+    if (leaving) {
+      await mkdir(context.globalStorageUri.fsPath, { recursive: true });
+      await writeFile(tokenFile(), JSON.stringify({ token, at: Date.now() }));
+      return;
+    }
     await takeProblems(root, token);
   } finally {
     receiving -= 1;
@@ -494,7 +804,10 @@ function takeProblems(root, token) {
           clearInterval(clock);
           if (url === "/open") {
             try {
-              made = await createSet(root, readSet(body));
+              const asked = readSet(body);
+              // Whatever the page calls it: each site has a practice folder of its own.
+              if (asked.single) asked.title = PRACTICE[asked.problems[0].site ?? "cf"];
+              made = await createSet(root, asked);
               const list = made.set.single ? readList(body.list) : null;
               if (list) await saveList(made.dir, list);
               await context.globalState.update(
@@ -646,8 +959,10 @@ async function submitToEolymp(p, code, say) {
 
 /** Ticks the problem, on whatever is on screen. */
 async function accepted(p) {
+  await noteToday(p);
   await markSolved(p.dir, p.problem.id);
   await reload();
+  prepareAhead();
 }
 
 async function run() {
@@ -922,19 +1237,21 @@ export function activate(ctx) {
     "problem",
     guard(async (m) => {
       if (m.font) return changeFont("fontSize", m.font);
-      if (m.type === "search") return search(String(m.query).slice(0, 100));
-      if (m.type === "step") return step(m.way === "next" ? "next" : "previous")();
+      if (m.type === "search")
+        return search(m.query === null ? null : String(m.query).slice(0, 100));
+      if (m.type === "step" && ["next", "previous", "random"].includes(m.way))
+        return step(m.way)();
+      if (m.type === "set") return changeSet(m);
+      if (m.type === "language") return readIn(String(m.value));
+      if (m.type === "skip") {
+        await context.globalState.update("skip-solved", m.on === true);
+        return draw();
+      }
       if (m.type === "pick") return pick(String(m.id));
       if (m.type === "reload") return loadAgain();
       if (m.type === "grind") return openGrind();
-      const p = shown?.problems.find((x) => x.id === m.open);
-      if (p)
-        await vscode.window.showTextDocument(
-          vscode.Uri.file(path.join(shown.dir, p.file)),
-          {
-            preview: false,
-          },
-        );
+      const p = m.open && shown?.problems.find((x) => x.id === m.open);
+      if (p) await openFile(path.join(shown.dir, p.file));
       if (m.link && shown) {
         const { contestId, index, slug, number } = shown.problem;
         await vscode.env.openExternal(
@@ -957,6 +1274,7 @@ export function activate(ctx) {
       if (m.type === "submit") return submit();
       if (m.type === "font") return changeFont("testsFontSize", m.by);
       if (m.type === "reload") return loadAgain();
+      if (m.type === "next") return step("next")();
       if (m.type === "lang") return chooseLanguage(m.value);
       if (m.type === "add")
         return changeMyTests((t) => [
@@ -978,6 +1296,9 @@ export function activate(ctx) {
     vscode.commands.registerCommand("grind.submit", guard(submit)),
     vscode.commands.registerCommand("grind.next", guard(step("next"))),
     vscode.commands.registerCommand("grind.previous", guard(step("previous"))),
+    vscode.commands.registerCommand("grind.random", guard(step("random"))),
+    vscode.window.registerFileDecorationProvider(ticks),
+    { dispose: () => [aheadTimer, raceTimer].forEach(clearTimeout) },
     vscode.commands.registerCommand("grind.reload", guard(loadAgain)),
     { dispose: () => watched.watcher?.dispose() },
     vscode.commands.registerCommand("grind.chooseFolder", guard(chooseFolder)),
@@ -1001,8 +1322,15 @@ export function activate(ctx) {
     }),
   );
   guard(splitFont)();
-  guard(follow)(vscode.window.activeTextEditor);
-  guard(takePending)();
+  settled = guard(movePractice)();
+  guard(async () => {
+    await settled;
+    if (leaving) return;
+    await tickOpenFolders();
+    await follow(vscode.window.activeTextEditor);
+    await takePending();
+    await takeToken();
+  })();
   // For the tests in scripts/.
   return {
     receive,
@@ -1016,6 +1344,7 @@ export function activate(ctx) {
     pick,
     step,
     loadAgain,
+    ticks,
   };
 }
 

@@ -32,7 +32,7 @@ function inputBox({ input, cases }) {
 }
 
 /* The round's or race's time. */
-const clock = el("span", { className: "ok clock", role: "timer" });
+const clock = el("span", { className: "clock", role: "timer" });
 let until = 0;
 function tick() {
   const left = Math.ceil((until - Date.now()) / 1000);
@@ -49,7 +49,7 @@ function tick() {
 }
 setInterval(tick, 1000);
 
-/* The set you chose on the site: one back, one on, and a search over all of it. */
+/* The set you chose: one back, one on, the whole of it in a menu, and a search. */
 const field = el("input", {
   type: "search",
   id: "find",
@@ -58,10 +58,13 @@ const field = el("input", {
   autocomplete: "off",
   spellcheck: false,
 });
-const found = el("ul", { className: "found", hidden: true });
+const found = el("ul", { className: "rows" });
+const drop = el("div", { className: "drop", hidden: true }, found);
 let marked = 0;
-const ask = () => vscode.postMessage({ type: "search", query: field.value });
-const shut = () => (found.hidden = true);
+const ask = () => {
+  if (field.value.trim()) vscode.postMessage({ type: "search", query: field.value });
+  else drop.hidden = true;
+};
 function mark(to) {
   const rows = [...found.querySelectorAll("button")];
   if (!rows.length) return;
@@ -70,34 +73,48 @@ function mark(to) {
   rows[marked].scrollIntoView({ block: "nearest" });
 }
 function choose(id) {
-  shut();
+  drop.hidden = true;
+  closeMenu();
   field.value = "";
   field.blur();
   vscode.postMessage({ type: "pick", id });
 }
-function showFound({ query, rows }) {
-  if (query !== field.value || document.activeElement !== field) return;
-  found.replaceChildren(
-    ...rows.map((r) => {
-      const b = el(
+const rowsOf = (rows, now) =>
+  rows.map((r) =>
+    el(
+      "li",
+      {},
+      el(
         "button",
-        { title: r.name, onclick: () => choose(r.id) },
-        el("span", { className: "ok tick", textContent: r.solved ? "✓" : "" }),
+        {
+          title: r.name,
+          className: r.id === now ? "now" : "",
+          onclick: () => choose(r.id),
+        },
+        el("span", { className: "tick", textContent: r.solved ? "✓" : "" }),
         el("span", { className: "muted no", textContent: r.number }),
         el("span", { className: "name", textContent: r.name }),
         el("span", {
-          className: "muted",
+          className: "level",
           textContent: r.outside ? `${r.level} · not in set` : r.level,
         }),
-      );
-      return el("li", {}, b);
-    }),
+      ),
+    ),
   );
+function showFound({ query, rows }) {
+  if (query === null) {
+    if (menu.hidden) return;
+    inMenu.replaceChildren(...rowsOf(rows, nowId));
+    inMenu.querySelector(".now")?.scrollIntoView({ block: "center" });
+    return;
+  }
+  if (query !== field.value || document.activeElement !== field) return;
+  found.replaceChildren(...rowsOf(rows));
   if (!rows.length)
     found.append(
       el("li", { className: "muted none", textContent: "No problem matches." }),
     );
-  found.hidden = false;
+  drop.hidden = false;
   mark(0);
 }
 field.oninput = ask;
@@ -105,7 +122,7 @@ field.onfocus = ask;
 field.onkeydown = (e) => {
   if (e.key === "Escape")
     return field.value ? ((field.value = ""), ask()) : field.blur();
-  if (found.hidden) return;
+  if (drop.hidden) return;
   if (e.key === "ArrowDown") mark(marked + 1);
   else if (e.key === "ArrowUp") mark(marked - 1);
   else if (e.key === "Enter") found.querySelectorAll("button")[marked]?.click();
@@ -113,30 +130,189 @@ field.onkeydown = (e) => {
   e.preventDefault();
 };
 // Before the field loses the focus, so a press on a row still counts.
-found.onmousedown = (e) => e.preventDefault();
-field.onblur = shut;
+drop.onmousedown = (e) => e.preventDefault();
+field.onblur = () => (drop.hidden = true);
+
+/* The menu under "3 / 715 · 100–700": another set, what Next does, and the list. */
+let nowId = "";
+const inMenu = el("ul", { className: "rows" });
+const menuHead = el("div", { className: "menuhead" });
+const menu = el("div", { className: "drop menu", hidden: true }, menuHead, inMenu);
+const place = el("button", { className: "place", ariaExpanded: "false" });
+function closeMenu() {
+  menu.hidden = true;
+  place.ariaExpanded = "false";
+}
+place.onclick = () => {
+  if (!menu.hidden) return closeMenu();
+  menu.hidden = false;
+  place.ariaExpanded = "true";
+  vscode.postMessage({ type: "search", query: null });
+};
+addEventListener("mousedown", (e) => {
+  if (!menu.contains(e.target) && !place.contains(e.target)) closeMenu();
+});
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !menu.hidden) {
+    closeMenu();
+    place.focus();
+  }
+});
+const pickList = (ariaLabel, values, value, onchange) => {
+  const s = el("select", { ariaLabel, onchange });
+  for (const v of values)
+    s.append(el("option", { value: v, textContent: v, selected: String(v) === value }));
+  return s;
+};
+function drawMenu(nav) {
+  const setTo = (more) => vscode.postMessage({ type: "set", ...more });
+  let band;
+  if (nav.site === "lc") {
+    band = el("div", { className: "levels", role: "group", ariaLabel: "Difficulty" });
+    for (const level of ["", ...nav.levels]) {
+      const on = nav.label === (level || "All difficulties");
+      const b = el("button", {
+        textContent: level || "All",
+        className: on ? "on" : "",
+        onclick: () => setTo({ level }),
+      });
+      b.setAttribute("aria-pressed", String(on));
+      band.append(b);
+    }
+  } else {
+    // A set with topics starts with its ratings too: "800–900 · math".
+    const [, a = "", b = a] = /^(\d+)(?:–(\d+))?/.exec(nav.label) ?? [];
+    const from = pickList("Rating from", nav.levels, a, () => go());
+    const to = pickList("Rating to", nav.levels, b || a, () => go());
+    const go = () => setTo({ from: from.value, to: to.value });
+    band = el("div", { className: "levels" }, "Rating", from, "–", to);
+  }
+  const skip = el("input", {
+    type: "checkbox",
+    checked: nav.skip,
+    onchange: (e) => vscode.postMessage({ type: "skip", on: e.target.checked }),
+  });
+  menuHead.replaceChildren(
+    band,
+    el(
+      "div",
+      { className: "levels" },
+      el("label", {}, skip, " Next skips solved ones"),
+      el("button", {
+        textContent: "Random",
+        title: "Any problem of the set you have not solved",
+        onclick: () => {
+          closeMenu();
+          vscode.postMessage({ type: "step", way: "random" });
+        },
+      }),
+    ),
+  );
+}
 
 const arrow = (way, textContent, title, on) =>
   el("button", {
+    className: "arrow",
     textContent,
     title,
     ariaLabel: title,
     disabled: !on,
     onclick: () => vscode.postMessage({ type: "step", way }),
   });
-const navRow = (nav) =>
-  el(
-    "div",
-    { className: "nav" },
-    arrow("previous", "‹", "Previous problem", nav.previous),
-    el("span", {
-      className: "place",
-      textContent: `${nav.at || "–"} / ${nav.of}`,
-      title: nav.at ? `Your set: ${nav.label}` : `Not in your set: ${nav.label}`,
-    }),
-    arrow("next", "›", "Next problem", nav.next),
-    el("div", { className: "search" }, field, found),
+const ready = el("span", {
+  className: "muted",
+  title:
+    "Their statements are here already, so they open at once, also without a Grind tab",
+});
+const showReady = (n) => (ready.textContent = n ? `next ${n} ready` : "");
+
+function navRow(nav) {
+  place.replaceChildren(
+    el("b", { textContent: `${nav.at || "–"} / ${nav.of}` }),
+    el("span", { className: "muted", textContent: ` · ${nav.label} ` }),
+    "▾",
   );
+  place.title = nav.at ? "The problems of your set" : "This problem is not in your set";
+  return [
+    arrow("previous", "‹", "Previous problem", nav.previous),
+    place,
+    arrow("next", "›", nav.skip ? "Next unsolved problem" : "Next problem", nav.next),
+  ];
+}
+function progressRow(nav) {
+  showReady(nav.ready);
+  const bar = el("span", { className: "bar" }, el("span"));
+  bar.firstChild.style.width = `${nav.of ? (nav.solved / nav.of) * 100 : 0}%`;
+  return el(
+    "div",
+    { className: "progress" },
+    bar,
+    el(
+      "span",
+      {},
+      el("b", { textContent: nav.solved.toLocaleString("en-US") }),
+      ` / ${nav.of.toLocaleString("en-US")} solved`,
+    ),
+    nav.today
+      ? el("span", { className: "ok", textContent: `+${nav.today} today` })
+      : "",
+    ready,
+  );
+}
+
+/* A race: who is where, beside the statement. */
+const raceBox = el("section", { className: "race", ariaLabel: "Scoreboard" });
+const minutes = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function showRace(room) {
+  raceBox.hidden = !room;
+  if (!room) return;
+  if (!room.rows?.length)
+    return raceBox.replaceChildren(
+      el("p", {
+        className: "muted",
+        textContent: room.away
+          ? "The scoreboard needs an open Grind tab in Chrome."
+          : "Reading the scoreboard…",
+      }),
+    );
+  const table = el("table");
+  for (const r of room.rows) {
+    const tr = el("tr", { className: r.me ? "me" : "" });
+    tr.append(
+      el("td", { className: "muted", textContent: r.rank }),
+      el("td", { className: "who", textContent: r.name, title: r.name }),
+      ...r.cells.map(([time, wrong], i) =>
+        el("td", {
+          className: time !== null ? "ok" : wrong ? "bad" : "muted",
+          title: `${String.fromCharCode(65 + i)}: ${time !== null ? `solved at ${minutes(time)}` : wrong ? `${wrong} wrong` : "not solved"}`,
+          textContent: time !== null ? `+${wrong || ""}` : wrong ? `−${wrong}` : "·",
+        }),
+      ),
+      el("td", { className: "sum", textContent: r.solved }),
+      el("td", { className: "muted", textContent: r.penalty }),
+    );
+    table.append(tr);
+  }
+  raceBox.replaceChildren(
+    table,
+    room.away
+      ? el("p", {
+          className: "muted",
+          textContent: "Not up to date: open a Grind tab in Chrome.",
+        })
+      : room.over
+        ? el("p", { className: "muted", textContent: "The race is over." })
+        : "",
+  );
+}
+
+const LANGUAGES = {
+  az: "Azərbaycanca",
+  en: "English",
+  ru: "Русский",
+  tr: "Türkçe",
+  uk: "Українська",
+};
 
 /** What the loading does, and what to do when it failed. */
 function loadRow(load) {
@@ -160,7 +336,9 @@ function loadRow(load) {
 }
 
 let last = "";
-function show({ title, problem, problems, statement, ends, nav, load, fontSize }) {
+function show(data) {
+  const { title, problem, problems, statement, ends, nav, load, fontSize } = data;
+  nowId = problem.id;
   document.body.style.fontSize = `${fontSize}px`;
   until = ends;
   tick();
@@ -173,18 +351,34 @@ function show({ title, problem, problems, statement, ends, nav, load, fontSize }
     const b = el("button", {
       textContent: p.site ? p.number : oneRound ? p.index : p.id,
       title: p.name,
+      className: p.solved ? "solved" : "",
       onclick: () => vscode.postMessage({ open: p.id }),
     });
-    if (p.solved) b.append(el("span", { className: "ok", textContent: " ✓" }));
+    if (p.solved) b.append(el("span", { className: "tick", textContent: " ✓" }));
     if (p.id === problem.id) b.setAttribute("aria-current", "true");
     tabs.append(b);
   }
-  const limits = [
-    statement?.difficulty,
-    statement?.timeLimit && `Time limit ${statement.timeLimit}`,
-    statement?.memoryLimit && `memory limit ${statement.memoryLimit}`,
-    statement?.files && `files ${statement.files}`,
-  ].filter(Boolean);
+  const facts = [
+    [statement?.difficulty, "Difficulty"],
+    [statement?.timeLimit, "Time limit"],
+    [statement?.memoryLimit, "Memory limit"],
+    [statement?.files, "Files"],
+  ].filter(([v]) => v);
+  const tongues = data.languages.filter((l) => l in LANGUAGES);
+  const tongue = el("select", {
+    ariaLabel: "Language of the statement",
+    title: "Language of the statement",
+    disabled: Boolean(load?.busy),
+    onchange: (e) => vscode.postMessage({ type: "language", value: e.target.value }),
+  });
+  for (const l of tongues)
+    tongue.append(
+      el("option", {
+        value: l,
+        textContent: LANGUAGES[l],
+        selected: l === statement?.language,
+      }),
+    );
   const body = el("div", { className: "statement" });
   if (!statement && !load)
     body.append(
@@ -226,38 +420,60 @@ function show({ title, problem, problems, statement, ends, nav, load, fontSize }
   sections(true);
   // Redrawing must not take the cursor out of the search.
   const typing = document.activeElement === field;
+  const tools = el(
+    "span",
+    { className: "tools" },
+    clock,
+    el("button", {
+      textContent: "⟳",
+      title: "Load the problem and its tests again",
+      ariaLabel: "Load the problem and its tests again",
+      disabled: Boolean(load?.busy),
+      onclick: () => vscode.postMessage({ type: "reload" }),
+    }),
+    font(-1, "A−", "Smaller text"),
+    font(1, "A+", "Larger text"),
+  );
+  if (nav) drawMenu(nav);
+  else closeMenu();
+  showRace(data.room);
   app.replaceChildren(
     el(
-      "div",
-      { className: "top" },
-      el("span", {
-        className: "muted",
-        textContent: nav ? `${title} · ${nav.label}` : title,
-      }),
-      clock,
-      el("button", {
-        textContent: "⟳",
-        title: "Load the problem and its tests again",
-        ariaLabel: "Load the problem and its tests again",
-        disabled: Boolean(load?.busy),
-        onclick: () => vscode.postMessage({ type: "reload" }),
-      }),
-      font(-1, "A−", "Smaller text"),
-      font(1, "A+", "Larger text"),
+      "header",
+      {},
+      el(
+        "div",
+        { className: "top" },
+        ...(nav
+          ? [el("span", { className: "trio" }, ...navRow(nav))]
+          : [el("span", { className: "title", textContent: title })]),
+        tools,
+        nav ? menu : "",
+      ),
+      nav ? el("div", { className: "search" }, field, drop) : "",
+      nav ? progressRow(nav) : "",
+      problems.length > 1 ? tabs : "",
     ),
-    nav ? navRow(nav) : "",
-    problems.length > 1 ? tabs : "",
+    data.room ? raceBox : "",
     load ? loadRow(load) : "",
-    el("h1", {
-      textContent: `${problem.number ?? (nav ? problem.id : problem.index)}. ${problem.name}`,
-    }),
+    el(
+      "h1",
+      {},
+      `${problem.number ?? (nav ? problem.id : problem.index)}. ${problem.name}`,
+      problem.solved
+        ? el("span", { className: "tick", textContent: " ✓", title: "Solved" })
+        : "",
+    ),
     el(
       "p",
-      { className: "muted" },
-      limits.length ? `${limits.join(", ")} · ` : "",
+      { className: "facts" },
+      ...facts.map(([v, title]) =>
+        el("span", { className: "chip", textContent: v, title }),
+      ),
+      tongues.length > 1 ? tongue : "",
       el("button", {
         className: "link",
-        textContent: `Open on ${site}`,
+        textContent: `Open on ${site} ↗`,
         onclick: () => vscode.postMessage({ link: true }),
       }),
     ),
@@ -275,7 +491,14 @@ app.replaceChildren(
       "No problem is open. On jcbnesh.com/grind, open a problem, contest or room and press VS Code.",
   }),
 );
-addEventListener("message", (e) =>
-  e.data.type === "found" ? showFound(e.data) : show(e.data),
-);
+addEventListener("message", ({ data }) => {
+  if (data.type === "found") showFound(data);
+  else if (data.type === "ready") showReady(data.ready);
+  else if (data.type === "race") showRace(data.room);
+  else {
+    show(data);
+    // The menu stays open while a set is chosen, and shows the new one.
+    if (!menu.hidden) vscode.postMessage({ type: "search", query: null });
+  }
+});
 vscode.postMessage({ type: "ready" });

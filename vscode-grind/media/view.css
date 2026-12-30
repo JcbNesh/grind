@@ -1,42 +1,59 @@
+/*
+ * The shapes are the site's, the colours your theme's, and one green of our own: what
+ * is solved, what is running for you, and the way on.
+ */
+body {
+  --green: #22e06b;
+  --on-green: #04240f;
+  --line: var(
+    --vscode-widget-border,
+    color-mix(in srgb, var(--vscode-foreground) 20%, transparent)
+  );
+  --card: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+  --hover: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  --glow: color-mix(in srgb, var(--green) 16%, transparent);
+}
+/* That green is too pale on a light theme. */
+.vscode-light,
+.vscode-high-contrast-light {
+  --green: #15803d;
+  --on-green: #fff;
+}
 body {
   padding: 0;
   color: var(--vscode-foreground);
   font: var(--vscode-font-weight) 15px/1.55 var(--vscode-font-family);
 }
 main {
-  padding: 10px 14px 28px;
+  padding: 12px 14px 28px;
 }
 button,
 select,
-textarea {
+textarea,
+input {
   font: inherit;
   color: inherit;
 }
+button,
+select {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 3px 11px;
+  background: var(--card);
+}
 button {
   cursor: pointer;
-  border: 1px solid var(--vscode-button-border, transparent);
-  border-radius: 4px;
-  padding: 3px 11px;
-  color: var(--vscode-button-secondaryForeground);
-  background: var(--vscode-button-secondaryBackground);
 }
-button:hover {
-  background: var(--vscode-button-secondaryHoverBackground);
+button:hover:not(:disabled) {
+  background: var(--hover);
 }
-button.primary {
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
-button.primary:hover {
-  background: var(--vscode-button-hoverBackground);
-}
-/* Bright green, so it is found at once. */
-button.run {
-  border: 2px solid #22e06b;
-}
-.vscode-light button.run,
-.vscode-high-contrast-light button.run {
-  border-color: #15803d;
+select {
+  color: var(--vscode-dropdown-foreground);
+  background: var(--vscode-dropdown-background);
 }
 button.link {
   border: 0;
@@ -44,206 +61,324 @@ button.link {
   background: none;
   color: var(--vscode-textLink-foreground);
 }
-button:disabled {
-  opacity: 0.6;
-  cursor: default;
+button.link:hover {
+  background: none;
+  text-decoration: underline;
 }
 :focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 1px;
 }
-select,
-textarea {
-  color: var(--vscode-input-foreground);
-  background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
-  border-radius: 4px;
-}
-select {
-  padding: 3px 6px;
-  color: var(--vscode-dropdown-foreground);
-  background: var(--vscode-dropdown-background);
-  border-color: var(--vscode-dropdown-border, transparent);
-}
 textarea {
   box-sizing: border-box;
   width: 100%;
   min-height: 72px;
-  padding: 6px 8px;
+  padding: 7px 10px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--line);
+  border-radius: 9px;
   font-family: var(--vscode-editor-font-family);
   font-size: 0.95em;
   resize: vertical;
 }
+b {
+  font-weight: 600;
+}
 .muted {
   color: var(--vscode-descriptionForeground);
 }
-.ok {
-  color: #4ade80;
+.ok,
+.tick {
+  color: var(--green);
 }
-/* That green is too pale on a light theme. */
-.vscode-light .ok,
-.vscode-high-contrast-light .ok {
-  color: #15803d;
+.tick {
+  font-weight: 700;
 }
 .bad {
   color: var(--vscode-errorForeground);
 }
 pre {
   margin: 0;
-  padding: 7px 10px;
+  padding: 8px 12px;
   overflow: auto;
   max-height: 260px;
   white-space: pre;
   font-family: var(--vscode-editor-font-family);
   font-size: 0.95em;
   line-height: 1.45;
-  background: var(--vscode-textCodeBlock-background);
-  border-radius: 4px;
-}
-.bar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 -14px 6px;
-  padding: 8px 14px;
-  background: var(--vscode-panel-background);
-}
-.bar .status {
-  flex: 1 1 160px;
-  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 9px;
 }
 
+/* ---------- above the statement ---------- */
+
+header {
+  margin-bottom: 16px;
+}
 .top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.top .muted {
-  flex: 1;
-  min-width: 0;
-}
-.clock {
-  font-variant-numeric: tabular-nums;
-}
-.top button {
-  padding: 1px 8px;
-}
-.nav {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 8px 0 14px;
 }
-.nav > button {
-  padding: 2px 11px;
+.trio {
+  display: inline-flex;
+  gap: 5px;
+}
+.title {
+  font-weight: 600;
+}
+.arrow {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  font-weight: 700;
+}
+.arrow:hover:not(:disabled) {
+  border-color: var(--green);
+  background: var(--glow);
 }
 .place {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.tools button {
+  padding: 3px 8px;
+  border-color: transparent;
+  background: none;
+}
+.clock {
+  margin-right: 4px;
+  color: var(--green);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .search {
   position: relative;
-  flex: 1 1 170px;
-  min-width: 0;
+  margin-top: 8px;
 }
 .search input {
   box-sizing: border-box;
   width: 100%;
-  padding: 3px 8px;
-  font: inherit;
+  padding: 5px 12px;
   color: var(--vscode-input-foreground);
   background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
-  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--green) 55%, transparent);
+  border-radius: 9px;
+}
+.search input:focus {
+  outline: 0;
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px var(--glow);
 }
 .search input::placeholder {
   color: var(--vscode-input-placeholderForeground);
 }
-.found {
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 10px;
+  font-size: 0.87em;
+  font-variant-numeric: tabular-nums;
+}
+.progress .bar {
+  flex: 1 0 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--hover);
+}
+.progress .bar span {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+  border-radius: 4px;
+  background: var(--green);
+  box-shadow: 0 0 10px var(--green);
+}
+
+.drop {
   position: absolute;
-  z-index: 2;
-  top: calc(100% + 4px);
+  z-index: 3;
+  top: calc(100% + 5px);
   right: 0;
   left: 0;
-  max-height: 50vh;
-  margin: 0;
-  padding: 4px;
+  max-height: 60vh;
+  padding: 5px;
   overflow-y: auto;
-  list-style: none;
   color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
   background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-  border: 1px solid var(--vscode-widget-border, currentColor);
-  border-radius: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 35%);
 }
-.found button {
+.drop[hidden] {
+  display: none;
+}
+.menuhead {
+  position: sticky;
+  z-index: 1;
+  top: -5px;
+  margin: -5px -5px 4px;
+  padding: 10px 11px;
+  border-bottom: 1px solid var(--line);
+  background: inherit;
+  background-color: var(
+    --vscode-editorWidget-background,
+    var(--vscode-editor-background)
+  );
+}
+.levels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.levels + .levels {
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.levels .on {
+  color: var(--green);
+  border-color: var(--green);
+}
+.levels input {
+  accent-color: var(--green);
+}
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rows button {
   display: flex;
   gap: 8px;
   width: 100%;
-  padding: 3px 6px;
+  padding: 4px 8px;
   border: 0;
+  border-radius: 7px;
   text-align: left;
-  color: inherit;
   background: none;
 }
-.found button.on,
-.found button:hover {
-  color: var(--vscode-list-activeSelectionForeground);
-  background: var(--vscode-list-activeSelectionBackground);
+.rows button.on,
+.rows button:hover {
+  background: var(--hover);
 }
-.found button.on .muted,
-.found button:hover .muted {
-  color: inherit;
+.rows button.now {
+  background: var(--glow);
 }
-.found .tick {
+.rows .tick {
   flex: 0 0 1em;
 }
-.found .no {
+.rows .no {
   flex: 0 0 auto;
+  min-width: 3.4em;
 }
-.found .name {
+.rows .name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.found .none {
-  padding: 3px 6px;
+.rows .level {
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
 }
+.rows .none {
+  padding: 4px 8px;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+}
+.tabs button {
+  padding: 2px 10px;
+}
+.tabs button.solved {
+  border-color: color-mix(in srgb, var(--green) 55%, transparent);
+}
+.tabs button[aria-current="true"] {
+  border-color: var(--green);
+  background: var(--glow);
+}
+
+.race {
+  margin-bottom: 16px;
+  padding: 6px 12px;
+  overflow-x: auto;
+  border: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
+  border-radius: 12px;
+  background: var(--card);
+}
+.race[hidden] {
+  display: none;
+}
+.race p {
+  margin: 4px 0;
+  font-size: 0.87em;
+}
+.race table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.race td {
+  padding: 4px 6px;
+  text-align: center;
+}
+.race tr + tr td {
+  border-top: 1px solid var(--line);
+}
+.race .who {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.race .me .who {
+  color: var(--green);
+  font-weight: 600;
+}
+.race .sum {
+  font-weight: 600;
+}
+
 .failed {
   margin: 0 0 14px;
-  padding: 8px 12px;
-  border: 1px solid var(--vscode-widget-border, currentColor);
-  border-radius: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
 }
 .failed p {
   margin: 0 0 8px;
 }
 .failed button {
-  margin-right: 6px;
+  margin: 0 6px 4px 0;
 }
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 6px 0 14px;
-}
-.tabs button {
-  padding: 2px 9px;
-}
-.tabs button[aria-current="true"] {
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
-}
+
+/* ---------- the statement ---------- */
+
 h1 {
   margin: 0;
   font-size: 1.45em;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.3;
 }
 h2 {
@@ -251,13 +386,33 @@ h2 {
   font-size: 1.08em;
   font-weight: 600;
 }
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 9px 0 16px;
+  font-size: 0.87em;
+}
+.facts .link {
+  margin-left: 4px;
+}
+.facts select {
+  padding: 1px 6px;
+}
+.chip {
+  padding: 1px 10px;
+  color: var(--vscode-descriptionForeground);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
 .statement p {
   margin: 0 0 10px;
 }
 .statement img {
   max-width: 100%;
   background: #fff;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 .statement pre {
   white-space: pre-wrap;
@@ -267,7 +422,7 @@ h2 {
 }
 .statement td,
 .statement th {
-  border: 1px solid var(--vscode-widget-border, currentColor);
+  border: 1px solid var(--line);
   padding: 2px 8px;
 }
 .statement {
@@ -281,12 +436,64 @@ h2 {
 }
 .cap {
   margin: 0 0 3px;
-  font-size: 0.9em;
+  font-size: 0.87em;
 }
 
+/* ---------- the tests ---------- */
+
+.actions {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -12px -14px 8px;
+  padding: 10px 14px;
+  background: var(--vscode-panel-background);
+}
+.actions.won {
+  background: linear-gradient(var(--glow), var(--glow)), var(--vscode-panel-background);
+}
+.actions.won .status {
+  font-weight: 600;
+}
+.actions .status {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+button.run {
+  border-color: var(--green);
+}
+button.run:hover:not(:disabled) {
+  background: var(--glow);
+}
+button.submit,
+button.next {
+  color: var(--on-green);
+  border-color: var(--green);
+  background: var(--green);
+  font-weight: 600;
+}
+button.submit:hover:not(:disabled),
+button.next:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--green) 85%, var(--vscode-foreground));
+}
 .case {
-  border-top: 1px solid var(--vscode-panel-border, transparent);
-  padding: 6px 0;
+  margin-top: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+}
+.case.ok {
+  color: inherit;
+  border-left: 3px solid var(--green);
+}
+.case.bad {
+  color: inherit;
+  border-left: 3px solid var(--vscode-errorForeground);
 }
 .case summary {
   cursor: pointer;

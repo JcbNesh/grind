@@ -35,7 +35,7 @@ let id = "";
 function caseRow(t, i, r) {
   const failed = r && r.status !== "ok" && r.status !== "ran";
   const row = el("details", {
-    className: "case",
+    className: `case ${r ? LABEL[r.status][0] : ""}`,
     open: opened.get(i) ?? Boolean(failed || (t.mine !== undefined && r)),
   });
   const summary = el("summary", {}, t.label);
@@ -81,6 +81,8 @@ function show(s) {
     opened = new Map();
     draft = { input: "", output: "", open: false };
   }
+  // "Pretests passed" is green too, and as good a moment to go on.
+  const won = s.submit?.tone === "ok";
   const passed = (s.results ?? []).filter((r) => r.status === "ok").length;
   const lc = s.site === "lc";
   const counted = lc ? s.tests.length : s.tests.filter((t) => t.output !== null).length;
@@ -111,7 +113,13 @@ function show(s) {
         textContent: `${passed} of ${counted} passed`,
       }),
     );
-  else status.append(el("span", { className: "muted", textContent: s.name }));
+  else
+    status.append(
+      el("span", { className: "muted", textContent: s.name }),
+      s.solved
+        ? el("span", { className: "tick", textContent: " ✓", title: "Solved" })
+        : "",
+    );
 
   const lang = el("select", {
     id: "lang",
@@ -195,7 +203,7 @@ function show(s) {
   app.replaceChildren(
     el(
       "div",
-      { className: "bar" },
+      { className: won ? "actions won" : "actions" },
       el("button", {
         className: "run",
         textContent: !s.running ? "Run tests" : lc ? "Running…" : "Stop",
@@ -204,7 +212,7 @@ function show(s) {
         onclick: () => send("run"),
       }),
       el("button", {
-        className: "primary",
+        className: "submit",
         textContent: s.submit?.busy ? "Submitting…" : "Submit",
         title: "Ctrl+Enter in the code, or Ctrl+Alt+S",
         disabled: Boolean(s.submit?.busy),
@@ -212,6 +220,14 @@ function show(s) {
       }),
       lang,
       status,
+      won && s.next
+        ? el("button", {
+            className: "next",
+            textContent: "Next ›",
+            title: "The next problem",
+            onclick: () => send("next"),
+          })
+        : "",
       font(-1, "A−", "Smaller text"),
       font(1, "A+", "Larger text"),
     ),

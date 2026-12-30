@@ -22,18 +22,24 @@ import {
   readVerdict,
 } from "../vscode-grind/leetcode.js";
 import {
+  PRACTICE,
   addProblem,
+  aheadOf,
   apiVerdict,
+  chooseSet,
   countdown,
   createSet,
   extsOf,
   findProblem,
+  isReady,
   leetcodeLang,
+  levelsOf,
   limitMs,
   loadList,
   markSolved,
   placeIn,
   problemOfList,
+  randomOf,
   readList,
   readSet,
   readStatement,
@@ -43,6 +49,8 @@ import {
   samePath,
   saveList,
   searchList,
+  solvedOf,
+  splitPractice,
   starterOf,
   switchLanguage,
   saveMyTests,
@@ -161,12 +169,41 @@ test("a practice set: walked through and searched, a file only for what is picke
   const { at, of, previous, next } = placeIn(list, "71A");
   assert.deepEqual([at, of, previous, next], [2, 3, "4A", "231A"]);
   assert.deepEqual(
-    [placeIn(list, "4A").previous, placeIn(list, "231A").next, placeIn(list, "617A")],
-    ["", "", { at: 0, of: 3, label: "800–900", previous: "", next: "4A" }],
+    [
+      placeIn(list, "4A").previous,
+      placeIn(list, "231A").next,
+      placeIn(list, "617A").next,
+    ],
+    ["", "", "4A"],
   );
+  const solved = solvedOf(list, [
+    { id: "71A", solved: true },
+    { id: "231A", solved: false },
+  ]);
+  assert.deepEqual([...solved].sort(), ["4A", "71A"]);
+  const skipping = placeIn(list, "4A", { solved, skip: true });
+  assert.deepEqual([skipping.next, skipping.solved], ["231A", 2]);
+  assert.equal(placeIn(list, "231A", { solved, skip: true }).previous, "71A");
+  assert.deepEqual(aheadOf(list, "4A", solved, 10), ["231A"]);
+  assert.equal(randomOf(list, "4A", solved), "231A");
+  assert.equal(randomOf(list, "231A", solved), "");
+  assert.deepEqual(levelsOf(list), [800, 1700]);
+  const other = chooseSet(list, { from: "1700", to: "900" });
+  assert.deepEqual([other.label, other.set], ["900–1700", ["1617A"]]);
+  assert.equal(chooseSet(list, { from: 800, to: 800 }).label, "800");
+  const easy = readList({
+    site: "lc",
+    all: [
+      ["two-sum", "1", "Two Sum", "Easy", 0],
+      ["add-two", "2", "Add Two", "Medium", 0],
+    ],
+  });
+  assert.deepEqual(chooseSet(easy, { level: "Medium" }).set, ["add-two"]);
+  assert.equal(chooseSet(easy, { level: "" }).label, "All difficulties");
   const ids = (q, more) => searchList(list, q, more).map((r) => r.id);
   assert.deepEqual(ids("617a"), ["617A", "1617A"], "the exact number first");
   assert.deepEqual(ids("wa"), ["4A", "71A"]);
+  assert.equal(ids("elephant")[0], "617A", "so is the exact name");
   assert.deepEqual(ids("", { from: "231A" }), ["4A", "71A", "231A"]);
   const [team] = searchList(list, "team", { solved: new Set(["231A"]) });
   assert.deepEqual([team.solved, team.outside], [true, false]);
@@ -208,6 +245,38 @@ test("a practice set: walked through and searched, a file only for what is picke
       solved: false,
     },
   );
+});
+
+test("the shared practice folder is split, and nothing is lost", async () => {
+  const base = path.join(root, "split");
+  const old = path.join(base, "Practice");
+  const eo = { site: "eo", id: "eo8816", number: "8816", name: "Power" };
+  const open = (lang, ...problems) =>
+    createSet(base, readSet({ title: "Practice", single: true, lang, problems }));
+  await open("python", p(4, "A", "One"));
+  await open("cpp", p(4, "A", "One"));
+  await open("python", { ...p(5, "B", "Two"), solved: true }, eo);
+  await writeFile(path.join(old, "4A - One.py"), "mine");
+  await writeFile(path.join(old, "notes.txt"), "keep");
+  await saveStatement(old, "4A", readStatement({ timeLimit: "1 second" }));
+  await saveMyTests(old, "eo8816", [{ input: "1", output: "2" }]);
+  // The new folder has a file of that name already: yours stays where it is.
+  const cf = path.join(base, PRACTICE.cf);
+  await mkdir(cf, { recursive: true });
+  await writeFile(path.join(cf, "5B - Two.py"), "newer");
+
+  assert.equal(await splitPractice(base), 3);
+  assert.equal(await readFile(path.join(cf, "4A - One.py"), "utf8"), "mine");
+  assert.ok((await readdir(cf)).includes("4A - One.cpp"));
+  assert.equal(await readFile(path.join(cf, "5B - Two.py"), "utf8"), "newer");
+  assert.deepEqual((await readdir(old)).sort(), [".grind", "5B - Two.py", "notes.txt"]);
+  const one = await findProblem(path.join(cf, "4A - One.py"));
+  assert.deepEqual([one.statement.timeLimit, one.single], ["1 second", true]);
+  const power = await findProblem(path.join(base, PRACTICE.eo, "8816 - Power.py"));
+  assert.deepEqual(power.mine, [{ input: "1", output: "2" }]);
+  assert.ok(isReady(cf, "cf", "4A") && !isReady(cf, "cf", "5B"));
+  assert.equal(await splitPractice(base), 0, "a second time there is nothing to move");
+  assert.equal(await splitPractice(path.join(base, "nowhere")), 0);
 });
 
 test(

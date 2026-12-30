@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Grind helper (jcbnesh.com)
 // @namespace    https://jcbnesh.com/grind
-// @version      2.10.2
+// @version      2.11.0
 // @description  Lets jcbnesh.com/grind read Codeforces, LeetCode and Eolymp problems, run and submit your code, from your own logged-in browser. Your login never leaves this browser.
 // @author       jcbnesh
 // @match        https://jcbnesh.com/grind*
@@ -56,7 +56,7 @@
  */
 (function () {
   "use strict";
-  const VERSION = "2.10.2";
+  const VERSION = "2.11.0";
   const CF = "https://codeforces.com";
   const PENDING = "grind-pending-submit";
   const CODES = "grind-own-codes";
@@ -548,7 +548,7 @@
       .then(function () { asking = false; });
   }
 
-  /** VS Code wants a problem. The Grind page reads and prepares those, so it does. */
+  /** VS Code wants a problem, or a room's scoreboard. The Grind page has those, so it does. */
   const wanted = new Map();
   async function fromPage(job) {
     // It says so a moment after it was opened.
@@ -562,7 +562,7 @@
         wanted.delete(id);
         if (m.ok) resolve(m.data); else reject(new Error(String(m.error || "The problem did not come.")));
       });
-      reply({ type: "load", reqId: id, job: { site: job.site, problem: job.problem, live: job.live } });
+      reply({ type: "load", reqId: id, job: { type: job.type, site: job.site, problem: job.problem, live: job.live, language: job.language, code: job.code } });
     });
   }
 
@@ -574,7 +574,7 @@
       await toVsCode(WORK_PORT, key, "/got", { id: job.id, turn: job.turn });
       let result;
       try {
-        const work = { lcRun: lcRun, lcSubmit: lcSubmit, eoSubmit: eoJudge, load: fromPage }[job.type];
+        const work = { lcRun: lcRun, lcSubmit: lcSubmit, eoSubmit: eoJudge, load: fromPage, room: fromPage }[job.type];
         if (!work) throw new Error("Unknown work.");
         result = { id: job.id, ok: true, data: await work(job) };
         if (job.type === "eoSubmit") announce("eo", "eo" + job.problem, result.data.verdict === "ACCEPTED");

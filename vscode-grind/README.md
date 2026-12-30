@@ -13,7 +13,7 @@ This extension works together with that site and a small browser helper.
 
 ## Use
 
-Press **Codeforces**, **LeetCode** or **Eolymp** in the Grind panel to see that site's problems right in VS Code: choose a rating or difficulty, search, or take a random one. The list needs no browser; a statement comes through an open Grind tab in Chrome. The very first time, start from the site, so that Chrome and VS Code know each other:
+Choose **Codeforces**, **LeetCode** or **Eolymp** at the top of the Grind panel to see that site's problems right in VS Code: by rating or difficulty and by **Topics**, with a search, or a random one. The list needs no browser; a statement comes through an open Grind tab in Chrome. The very first time, start from the site, so that Chrome and VS Code know each other:
 
 1. On the site, open a problem, contest or room, press **VS Code** and choose a language. A problem gives one file; a contest or room gives one for each of its problems.
 2. From a practice problem you can go on without the site: **‹ ›** above the statement walk through your set, the button between them opens it and lets you choose another (say, 1000–1100), and the search finds any problem by name or ID. A file is made only for the problem you open. The statements come through an open Grind tab in Chrome; the next ten are fetched ahead, so those also open without it.

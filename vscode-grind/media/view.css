@@ -121,34 +121,110 @@ header {
 .sites {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
-/* One row, also in a narrow panel. */
-.sites button:not(.back) {
-  flex: 1 1 0;
-  padding: 3px 4px;
-  font-size: 0.87em;
-  white-space: nowrap;
+.site,
+.topic-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4em;
 }
-.sites .on {
+.site {
+  color: var(--green);
+  font-weight: 600;
+}
+.topic-button.on {
   color: var(--green);
   border-color: var(--green);
 }
-.sites .back {
-  flex: 1 0 100%;
+.site .chevron,
+.topic-button .chevron {
+  width: 0.8em;
+  height: 0.8em;
+}
+.back {
+  max-width: 100%;
+  margin-left: auto;
   overflow: hidden;
-  font-size: 0.87em;
-  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.top > .levels {
-  font-size: 0.87em;
+.pick {
+  position: relative;
 }
-.top > .levels button {
-  padding: 3px 9px;
+.drop.sitemenu {
+  right: auto;
+  min-width: 10em;
+}
+.sitemenu .now {
+  color: var(--green);
+}
+/* Quiet columns, not a box around every topic. */
+.topicmenu {
+  font-size: 0.9em;
+}
+.topichead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 9px 12px;
+}
+.topichead .search {
+  flex-basis: 150px;
+}
+.topichead .search input {
+  border-color: var(--line);
+}
+.topichead .search input:focus {
+  border-color: color-mix(in srgb, var(--green) 55%, transparent);
+  box-shadow: none;
+}
+.topics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: 1px 10px;
+  padding: 3px;
+}
+.topics button {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 7px;
+  text-align: left;
+  background: none;
+}
+.topics .tick {
+  flex: 0 0 0.9em;
+}
+.topics .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topics .muted {
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+.topics button.on {
+  background: var(--glow);
+}
+.topics button.on .name {
+  color: var(--green);
+  font-weight: 600;
+}
+.topics [hidden] {
+  display: none;
+}
+.topics p {
+  margin: 0;
 }
 .top {
   position: relative;
@@ -200,6 +276,7 @@ header {
   min-width: 0;
 }
 .place .muted {
+  max-width: 14em;
   overflow: hidden;
   text-overflow: ellipsis;
 }

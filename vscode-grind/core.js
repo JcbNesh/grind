@@ -345,11 +345,14 @@ export async function createSet(root, set) {
 
 const listFile = (dir, site) => path.join(dir, META, "lists", `${site}.json`);
 const LIST_MAX = 20_000;
+/** As many as the page takes in one set. */
+const TOPICS_MAX = 10;
 
 /**
  * What the page sends along with a practice problem: the set you chose there and
  * every problem of that site, for the search. A row is [id, number, name, level,
- * solved]. It makes no files; picking a problem does.
+ * solved, topics], the topics as "dp|math"; the page leaves them out. It makes no files;
+ * picking a problem does.
  */
 export function readList(list) {
   if (!["cf", "lc", "eo"].includes(list?.site) || !Array.isArray(list.all)) return null;
@@ -363,6 +366,7 @@ export function readList(list) {
       text(r[2], 200),
       text(String(r[3] ?? ""), 10),
       r[4] ? 1 : 0,
+      text(r[5], 500),
     ]);
   if (!all.length) return null;
   const known = new Set(all.map((r) => r[0]));
@@ -373,6 +377,9 @@ export function readList(list) {
     label: text(list.label, 120),
     all,
     set: ids(list.set),
+    topics: (Array.isArray(list.topics) ? list.topics : [])
+      .filter((t) => typeof t === "string")
+      .slice(0, TOPICS_MAX),
     /** Solved on the day it came, and that day. */
     today: { day: dayOf(), ids: ids(list.today) },
     /** When it was fetched, in ms. */
@@ -405,7 +412,7 @@ export function listOf(site, problems, old = null) {
               DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty) ||
               b.acRate - a.acRate,
           )
-          .map((p) => [p.slug, p.id, p.title, p.difficulty, tick(p.slug)])
+          .map((p) => [p.slug, p.id, p.title, p.difficulty, tick(p.slug), tagsOf(p)])
       : rows
           .toSorted((a, b) => a.rating - b.rating || b.solvedCount - a.solvedCount)
           .map((p) => [
@@ -414,20 +421,29 @@ export function listOf(site, problems, old = null) {
             p.name,
             p.rating || "",
             tick(p.id),
+            tagsOf(p),
           ]);
-  const list = readList({ site, label: old?.label, all, set: old?.set });
+  const list = readList({ ...old, site, all });
   if (!list) throw new Error("The list of problems came back empty. Try again.");
   if (old?.today) list.today = old.today;
-  const { first } = SOURCES[site];
-  if (!list.set.length) return chooseSet(list, first);
-  // New problems belong in it too; a set by topic can only be made on the page.
-  if (site === "lc")
-    return [...DIFFICULTIES, "All difficulties"].includes(list.label)
-      ? chooseSet(list, { level: list.label })
-      : list;
-  const [, from, to = from] = /^(\d+)(?:–(\d+))?$/.exec(list.label) ?? [];
-  return from ? chooseSet(list, { from, to }) : list;
+  if (!old?.label) return chooseSet(list, SOURCES[site].first);
+  // New problems belong in it too, unless it was cut short on the page or made there
+  // in a way its label does not tell.
+  const again = chooseSet(old, {});
+  const same = again.label === old.label && again.set.length === old.set.length;
+  return same ? chooseSet(list, {}) : list;
 }
+const tagsOf = (p) => (Array.isArray(p.tags) ? p.tags.join("|") : "");
+
+/** The page sends no topics: they stay from the list that was here. */
+export function keepTopics(list, old) {
+  const had = new Map((old?.all ?? []).map((r) => [r[0], r[5]]));
+  return {
+    ...list,
+    all: list.all.map((r) => (r[5] ? r : [...r.slice(0, 5), had.get(r[0]) ?? ""])),
+  };
+}
+export const hasTopics = (list) => list.all.some((r) => r[5]);
 
 export async function fetchProblems(site, get = fetch) {
   const r = await get(SOURCES[site].url, { signal: AbortSignal.timeout(90_000) }).catch(
@@ -510,22 +526,79 @@ export const levelsOf = (list) =>
         (a, b) => a - b,
       );
 
-/** Another set out of the same problems, in the order the page has them. */
-export function chooseSet(list, { from, to, level }) {
-  if (list.site === "lc") {
-    const one = DIFFICULTIES.includes(level) ? level : "";
-    return {
-      ...list,
-      label: one || "All difficulties",
-      set: list.all.filter((r) => !one || r[3] === one).map((r) => r[0]),
-    };
-  }
+/** What a set was made with, read from its label: "800–900 · math, dp". */
+export function choiceOf(list) {
+  const [band, more = ""] = list.label.split(" · ");
+  const known = new Set(list.all.flatMap((r) => (r[5] ? r[5].split("|") : [])));
+  const topics = (list.topics?.length ? list.topics : more.split(", ")).filter((t) =>
+    known.has(t),
+  );
+  if (list.site === "lc")
+    return { level: DIFFICULTIES.includes(band) ? band : "", topics };
+  const [, from = "", to = from] = /^(\d+)(?:–(\d+))?$/.exec(band) ?? [];
+  return { from, to, topics };
+}
+
+/** As on the page: any of the topics, on LeetCode all of them. */
+function hasThem(list, topics) {
+  if (!topics.length) return () => true;
+  const way = list.site === "lc" ? "every" : "some";
+  return (r) => {
+    const its = (r[5] ?? "").split("|");
+    return topics[way]((t) => its.includes(t));
+  };
+}
+const inBand = (list, { from, to, level }) => {
+  if (list.site === "lc") return (r) => !level || r[3] === level;
   const [a, b] = [Number(from) || 0, Number(to) || 0].sort((x, y) => x - y);
+  return (r) => Number(r[3]) >= a && Number(r[3]) <= b;
+};
+
+/** The topics to choose from: [name, how many problems with it, chosen]. */
+export function topicsOf(list) {
+  const choice = choiceOf(list);
+  const chosen = new Set(choice.topics);
+  const rows = list.all.filter(inBand(list, choice));
+  const all = new Map();
+  const left = new Map();
+  const fits = list.site === "lc" ? hasThem(list, choice.topics) : () => true;
+  for (const r of rows) {
+    if (!r[5]) continue;
+    const add = fits(r) ? 1 : 0;
+    for (const t of r[5].split("|")) {
+      all.set(t, (all.get(t) ?? 0) + 1);
+      left.set(t, (left.get(t) ?? 0) + add);
+    }
+  }
+  for (const t of chosen) if (!all.has(t)) all.set(t, 0);
+  // By all of them, so nothing changes places while you choose.
+  return [...all]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .map(([t]) => [t, left.get(t) ?? 0, chosen.has(t)])
+    .filter(([, n, on]) => n || on);
+}
+
+/** Another set out of the same problems, in the page's order; what is left out stays. */
+export function chooseSet(list, choice) {
+  const now = { ...choiceOf(list), ...choice };
+  if (list.site === "lc" && !DIFFICULTIES.includes(now.level)) now.level = "";
+  const topics = (Array.isArray(now.topics) ? now.topics : [])
+    .filter((t) => list.all.some((r) => `|${r[5]}|`.includes(`|${t}|`)))
+    .slice(0, TOPICS_MAX);
+  const [a, b] = [Number(now.from) || 0, Number(now.to) || 0].sort((x, y) => x - y);
+  const band =
+    list.site === "lc"
+      ? now.level || "All difficulties"
+      : a === b
+        ? `${a}`
+        : `${a}–${b}`;
   return {
     ...list,
-    label: a === b ? `${a}` : `${a}–${b}`,
+    label: topics.length ? `${band} · ${topics.join(", ")}` : band,
+    topics,
     set: list.all
-      .filter((r) => Number(r[3]) >= a && Number(r[3]) <= b)
+      .filter(inBand(list, now))
+      .filter(hasThem(list, topics))
       .map((r) => r[0]),
   };
 }

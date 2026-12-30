@@ -2,7 +2,7 @@
   "name": "grind-codeforces-leetcode",
   "displayName": "Grind for Codeforces, LeetCode & Eolymp",
   "description": "Solve Codeforces, LeetCode and Eolymp problems, contests and rooms from jcbnesh.com/grind in VS Code: statement, tests and submit.",
-  "version": "0.13.0",
+  "version": "0.14.1",
   "publisher": "jcbnesh",
   "icon": "media/icon.png",
   "galleryBanner": {

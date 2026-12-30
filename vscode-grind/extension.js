@@ -22,6 +22,7 @@ import {
   addProblem,
   aheadOf,
   apiVerdict,
+  choiceOf,
   chooseSet,
   countdown,
   createSet,
@@ -30,7 +31,9 @@ import {
   fetchProblems,
   findChrome,
   findProblem,
+  hasTopics,
   isReady,
+  keepTopics,
   langOf,
   leetcodeLang,
   levelsOf,
@@ -56,6 +59,7 @@ import {
   splitPractice,
   starterOf,
   switchLanguage,
+  topicsOf,
   verdictText,
 } from "./core.js";
 import { leetCode, readEolympVerdict, readRun, readVerdict } from "./leetcode.js";
@@ -121,22 +125,27 @@ function navOf(p) {
     ...placeIn(list, problem.id, { solved: p.done, skip }),
     skip,
     site: list.site,
-    levels: levelsOf(list),
+    ...choicesOf(list),
+    topicsError: p.error ?? "",
     today: new Set([...today, ...todayOf(list.site)]).size,
     ready: readyAhead(p),
   };
 }
+const choicesOf = (list) => ({
+  levels: levelsOf(list),
+  choice: choiceOf(list),
+  topics: hasTopics(list) ? topicsOf(list) : [],
+});
 const readyAhead = (p) =>
   aheadOf(p.list, p.problem.id, p.done, AHEAD).filter((id) =>
     isReady(p.dir, p.list.site, id),
   ).length;
 
-/** Another set, chosen here: ratings, or a LeetCode difficulty. */
+/** Another set, chosen here: ratings or a LeetCode difficulty, and topics. */
 async function changeSet(choice) {
   const p = front();
   if (!p?.list) return;
   const list = chooseSet(p.list, choice);
-  if (!list.set.length) return;
   await saveList(p.dir, list);
   if (p === browse) {
     browse.list = list;
@@ -182,12 +191,14 @@ async function openSite(site) {
   // A Grind tab needs a few seconds to find this window.
   leetcode.listen().catch(() => {});
   draw();
-  if (!b.list || !(Date.now() - b.list.at < LIST_AGE)) await freshList(b);
+  const old = !b.list || !(Date.now() - b.list.at < LIST_AGE) || !hasTopics(b.list);
+  if (old) await freshList(b);
 }
 
+/** For the list on screen, or for the topics of an open problem's set. */
 async function freshList(b) {
   if (b.busy) return;
-  const { site } = b.problem;
+  const site = siteOf(b);
   Object.assign(b, { busy: true, error: "" });
   if (b === browse) draw();
   try {
@@ -198,11 +209,14 @@ async function freshList(b) {
     await saveList(b.dir, b.list);
   } catch (e) {
     // An older list is still good.
-    if (!b.list) b.error = message(e);
+    if (!b.list || !hasTopics(b.list)) b.error = message(e);
   } finally {
     b.busy = false;
   }
-  if (b === browse) draw();
+  if (b === browse) return draw();
+  if (browse || !shown || keyOf(shown) !== keyOf(b)) return;
+  if (b.error) draw();
+  else await reload();
 }
 
 /** Back to the problem that was open. */
@@ -231,7 +245,8 @@ function drawSite() {
     nav: list && {
       ...placeIn(list, "", { solved: done }),
       site: list.site,
-      levels: levelsOf(list),
+      ...choicesOf(list),
+      topicsError: error,
       skip: skipsSolved(),
       today: 0,
       ready: 0,
@@ -240,7 +255,7 @@ function drawSite() {
     rows,
     cut: Boolean(list && rows.length < list.set.length),
     busy,
-    error,
+    error: list ? "" : error,
     load: loads.get(keyOf(browse)) ?? null,
     paired: isPaired(),
     fontSize: fontSize("fontSize"),
@@ -945,7 +960,11 @@ function takeProblems(root, token) {
               if (asked.single) asked.title = PRACTICE[asked.problems[0].site ?? "cf"];
               made = await createSet(root, asked);
               const list = made.set.single ? readList(body.list) : null;
-              if (list) await saveList(made.dir, list);
+              if (list)
+                await saveList(
+                  made.dir,
+                  keepTopics(list, await loadList(made.dir, list.site)),
+                );
               await context.globalState.update(
                 languageKey(made.set.problems[0].site),
                 made.set.ext,
@@ -1378,6 +1397,7 @@ export function activate(ctx) {
       if (m.type === "step" && ["next", "previous", "random"].includes(m.way))
         return step(m.way)();
       if (m.type === "set") return changeSet(m);
+      if (m.type === "topics") return front()?.list ? freshList(front()) : undefined;
       if (m.type === "site") return m.site ? openSite(String(m.site)) : closeSite();
       if (m.type === "language") return readIn(String(m.value));
       if (m.type === "skip") {

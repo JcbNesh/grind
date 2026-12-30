@@ -26,13 +26,16 @@ import {
   addProblem,
   aheadOf,
   apiVerdict,
+  choiceOf,
   chooseSet,
   countdown,
   createSet,
   extsOf,
   fetchProblems,
   findProblem,
+  hasTopics,
   isReady,
+  keepTopics,
   leetcodeLang,
   levelsOf,
   limitMs,
@@ -56,6 +59,7 @@ import {
   splitPractice,
   starterOf,
   switchLanguage,
+  topicsOf,
   saveMyTests,
   saveStatement,
   verdictText,
@@ -260,7 +264,7 @@ test("a site's list without the page: the page's order, your ticks and set stay"
   ];
   const first = listOf("cf", now);
   assert.deepEqual([first.label, first.set], ["800–900", ["71A", "4A", "9A"]]);
-  assert.deepEqual(first.all[0], ["71A", "71A", "N71A", "800", 0]);
+  assert.deepEqual(first.all[0], ["71A", "71A", "N71A", "800", 0, ""]);
   assert.ok(Date.now() - first.at < 5000);
   assert.equal(now[0].id, "4A", "what came is left as it was");
 
@@ -299,7 +303,7 @@ test("a site's list without the page: the page's order, your ticks and set stay"
   assert.deepEqual([hard.label, hard.set], ["Hard", ["c"]]);
 
   const eo = { id: "eo66629", index: "12336", name: "X", rating: 300, solvedCount: 1 };
-  assert.deepEqual(listOf("eo", [eo]).all, [["eo66629", "12336", "X", "300", 0]]);
+  assert.deepEqual(listOf("eo", [eo]).all, [["eo66629", "12336", "X", "300", 0, ""]]);
   assert.throws(() => listOf("cf", { error: "x" }), /came back empty/);
 
   const answer = (ok) => async (url) => ({ ok, json: async () => url });
@@ -313,6 +317,72 @@ test("a site's list without the page: the page's order, your ticks and set stay"
     /Check your internet/,
   );
   assert.deepEqual(await problemsIn(path.join(root, "nothing here")), []);
+});
+
+test("topics: any of them, on LeetCode all, and they last", () => {
+  const cf = (id, rating, tags) => ({ id, name: id, rating, solvedCount: 1, tags });
+  const now = [
+    cf("1A", 800, ["math", "dp"]),
+    cf("2A", 800, ["dp"]),
+    cf("3A", 900, ["trees"]),
+    cf("4A", 1500, ["math", "2-sat"]),
+  ];
+  const all = listOf("cf", now);
+  assert.deepEqual(topicsOf(all), [
+    ["dp", 2, false],
+    ["math", 1, false],
+    ["trees", 1, false],
+  ]);
+  const two = chooseSet(all, { topics: ["math", "trees", "no such"] });
+  assert.deepEqual([two.label, two.set], ["800–900 · math, trees", ["1A", "3A"]]);
+  assert.deepEqual(topicsOf(two)[1], ["math", 1, true]);
+  // The ratings change, the topics stay, and the other way round.
+  const up = chooseSet(two, { from: 1500, to: 1600 });
+  assert.deepEqual([up.label, up.set], ["1500–1600 · math, trees", ["4A"]]);
+  assert.deepEqual(
+    topicsOf(up).at(-1),
+    ["trees", 0, true],
+    "a chosen one stays in sight",
+  );
+  assert.equal(chooseSet(up, { topics: [] }).label, "1500–1600");
+  assert.deepEqual(chooseSet(two, { from: 1600, to: 1600 }).set, []);
+  // A day later: the new problem is in the set too.
+  const later = listOf("cf", [...now, cf("5A", 900, ["math"])], two);
+  assert.deepEqual(
+    [later.label, later.set],
+    ["800–900 · math, trees", ["1A", "3A", "5A"]],
+  );
+
+  // The page sends no topics, but names those of its set.
+  const page = readList({
+    site: "cf",
+    label: "800–900 · dp",
+    set: ["1A", "2A"],
+    all: now.map((p) => [p.id, p.id, p.name, p.rating, 0]),
+  });
+  assert.equal(hasTopics(page), false);
+  const kept = keepTopics(page, two);
+  assert.ok(hasTopics(kept));
+  assert.deepEqual(choiceOf(kept), { from: "800", to: "900", topics: ["dp"] });
+  assert.deepEqual(listOf("cf", now, page).set, ["1A", "2A"]);
+  const cut = { ...kept, label: "800–900 · first 1", set: ["2A"] };
+  assert.deepEqual(listOf("cf", now, cut).set, ["2A"], "a set cut short stays so");
+
+  const lc = (slug, difficulty, tags) => ({
+    ...{ slug, id: "1", title: slug, difficulty, acRate: 1, tags },
+  });
+  const leet = listOf("lc", [
+    lc("a", "Easy", ["Array", "Math"]),
+    lc("b", "Easy", ["Array"]),
+    lc("c", "Hard", ["Array", "Math"]),
+  ]);
+  const both = chooseSet(leet, { level: "Easy", topics: ["Array", "Math"] });
+  assert.deepEqual([both.label, both.set], ["Easy · Array, Math", ["a"]]);
+  assert.deepEqual(topicsOf(both), [
+    ["Array", 1, true],
+    ["Math", 1, true],
+  ]);
+  assert.deepEqual(chooseSet(both, { level: "" }).set, ["a", "c"]);
 });
 
 test("the shared practice folder is split, and nothing is lost", async () => {

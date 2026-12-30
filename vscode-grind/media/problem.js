@@ -65,30 +65,85 @@ function tick() {
 }
 setInterval(tick, 1000);
 
+/* Lists that open below their button: one at a time. */
+const popups = [];
+function popup(button, box, opened) {
+  const close = () => {
+    box.hidden = true;
+    button.ariaExpanded = "false";
+  };
+  close();
+  button.onclick = () => {
+    if (!box.hidden) return close();
+    for (const p of popups) p.close();
+    box.hidden = false;
+    button.ariaExpanded = "true";
+    opened?.();
+  };
+  popups.push({ button, box, close });
+  return close;
+}
+addEventListener("mousedown", (e) => {
+  for (const p of popups)
+    if (!p.box.contains(e.target) && !p.button.contains(e.target)) p.close();
+});
+addEventListener("keydown", (e) => {
+  const open = e.key === "Escape" && popups.find((p) => !p.box.hidden);
+  if (!open) return;
+  open.close();
+  open.button.focus();
+});
+
 /* The three sites: each opens the list of its problems, here in the panel. */
 const SITES = { cf: "Codeforces", lc: "LeetCode", eo: "Eolymp" };
-function siteRow(now, back) {
-  const row = el("nav", { className: "sites", ariaLabel: "Problems of a site" });
-  for (const [site, textContent] of Object.entries(SITES)) {
-    const b = el("button", {
-      textContent,
-      title: `Problems of ${textContent}`,
-      className: site === now ? "on" : "",
-      onclick: () => vscode.postMessage({ type: "site", site }),
-    });
-    if (site === now) b.setAttribute("aria-current", "true");
-    row.append(b);
-  }
-  if (back)
-    row.append(
-      el("button", {
-        className: "link back",
-        textContent: `Back to ${back}`,
-        onclick: () => vscode.postMessage({ type: "site", site: "" }),
-      }),
-    );
-  return row;
+const siteList = el("ul", { className: "rows" });
+const siteMenu = el("div", { className: "drop sitemenu" }, siteList);
+const siteButton = el("button", {
+  className: "site",
+  title: "Problems of another site",
+});
+const closeSites = popup(siteButton, siteMenu, () =>
+  siteList.querySelector("button")?.focus(),
+);
+/** The list opens right below its button, also when the row is more than one. */
+const sites = el("span", { className: "pick" }, siteButton, siteMenu);
+const openSite = (site) => {
+  closeSites();
+  vscode.postMessage({ type: "site", site });
+};
+/** "Eolymp ▾"; the site you are on is in there too, for its list. */
+function siteChoice(now) {
+  siteButton.replaceChildren(SITES[now] ?? "Practice", chevron("down"));
+  siteList.replaceChildren(
+    ...Object.entries(SITES).map(([site, textContent]) =>
+      el(
+        "li",
+        {},
+        el("button", {
+          textContent,
+          className: site === now ? "now" : "",
+          onclick: () => openSite(site),
+        }),
+      ),
+    ),
+  );
+  return sites;
 }
+/** With nothing open there is room for all three. */
+const siteRow = () =>
+  el(
+    "nav",
+    { className: "sites", ariaLabel: "Problems of a site" },
+    ...Object.entries(SITES).map(([site, textContent]) =>
+      el("button", { textContent, onclick: () => openSite(site) }),
+    ),
+  );
+const backLink = (back) =>
+  el("button", {
+    className: "link back",
+    textContent: `Back to ${back}`,
+    onclick: () => vscode.postMessage({ type: "site", site: "" }),
+  });
 
 /* The set you chose: one back, one on, the whole of it in a menu, and a search. */
 const field = el("input", {
@@ -184,58 +239,134 @@ let nowId = "";
 const inMenu = el("ul", { className: "rows" });
 const menuHead = el("div", { className: "menuhead" });
 const menu = el("div", { className: "drop menu", hidden: true }, menuHead, inMenu);
-const place = el("button", { className: "place", ariaExpanded: "false" });
-function closeMenu() {
-  menu.hidden = true;
-  place.ariaExpanded = "false";
-}
-place.onclick = () => {
-  if (!menu.hidden) return closeMenu();
-  menu.hidden = false;
-  place.ariaExpanded = "true";
-  vscode.postMessage({ type: "search", query: null });
-};
-addEventListener("mousedown", (e) => {
-  if (!menu.contains(e.target) && !place.contains(e.target)) closeMenu();
-});
-addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !menu.hidden) {
-    closeMenu();
-    place.focus();
-  }
-});
+const place = el("button", { className: "place" });
+const closeMenu = popup(place, menu, () =>
+  vscode.postMessage({ type: "search", query: null }),
+);
 const pickList = (ariaLabel, values, value, onchange) => {
   const s = el("select", { ariaLabel, onchange });
   for (const v of values)
     s.append(el("option", { value: v, textContent: v, selected: String(v) === value }));
   return s;
 };
+const setTo = (more) => vscode.postMessage({ type: "set", ...more });
 /** Which problems: ratings, or a LeetCode difficulty. */
-function bandOf(nav) {
-  const setTo = (more) => vscode.postMessage({ type: "set", ...more });
-  let band;
-  if (nav.site === "lc") {
-    band = el("div", { className: "levels", role: "group", ariaLabel: "Difficulty" });
-    for (const level of ["", ...nav.levels]) {
-      const on = nav.label === (level || "All difficulties");
-      const b = el("button", {
-        textContent: level || "All",
-        className: on ? "on" : "",
-        onclick: () => setTo({ level }),
-      });
-      b.setAttribute("aria-pressed", String(on));
-      band.append(b);
-    }
-  } else {
-    // A set with topics starts with its ratings too: "800–900 · math".
-    const [, a = "", b = a] = /^(\d+)(?:–(\d+))?/.exec(nav.label) ?? [];
-    const from = pickList("Rating from", nav.levels, a, () => go());
-    const to = pickList("Rating to", nav.levels, b || a, () => go());
-    const go = () => setTo({ from: from.value, to: to.value });
-    band = el("div", { className: "levels" }, "Rating", from, "–", to);
+function bandOf({ site, levels, choice }) {
+  if (site === "lc") {
+    const all = "All difficulties";
+    const level = pickList("Difficulty", [all, ...levels], choice.level || all, (e) =>
+      setTo({ level: e.target.value === all ? "" : e.target.value }),
+    );
+    return el("div", { className: "levels" }, level);
   }
-  return band;
+  const from = pickList("Rating from", levels, choice.from, () => go());
+  const to = pickList("Rating to", levels, choice.to, () => go());
+  const go = () => setTo({ from: from.value, to: to.value });
+  return el("div", { className: "levels" }, from, "–", to);
 }
+
+/* Topics: pressed ones narrow the set down. LeetCode has 175, so there is a search. */
+const topicFind = el("input", {
+  type: "search",
+  placeholder: "Find a topic",
+  ariaLabel: "Find a topic",
+  autocomplete: "off",
+  spellcheck: false,
+});
+const topicHead = el("div", { className: "menuhead topichead" });
+const topicChips = el("div", { className: "topics" });
+const topicMenu = el("div", { className: "drop topicmenu" }, topicHead, topicChips);
+const topicButton = el("button", { className: "topic-button" });
+let nav0 = null;
+const closeTopics = popup(topicButton, topicMenu, () => {
+  topicFind.value = "";
+  // A set that came from the page has none yet.
+  if (nav0 && !nav0.topics.length) vscode.postMessage({ type: "topics" });
+  drawTopics(nav0);
+  topicFind.focus();
+});
+topicFind.oninput = () => showTopics();
+function showTopics() {
+  const q = topicFind.value.trim().toLowerCase();
+  let any = false;
+  for (const b of topicChips.querySelectorAll("button")) {
+    b.hidden = !b.dataset.topic.toLowerCase().includes(q);
+    any ||= !b.hidden;
+  }
+  topicChips.querySelector(".none").hidden = any;
+}
+function drawTopics(nav) {
+  nav0 = nav;
+  const chosen = nav.choice.topics;
+  topicButton.replaceChildren(
+    chosen.length ? `Topics · ${chosen.length}` : "Topics",
+    chevron("down"),
+  );
+  topicButton.classList.toggle("on", chosen.length > 0);
+  topicButton.title = chosen.length
+    ? chosen.join(", ")
+    : "Only problems of some topics";
+  topicHead.replaceChildren(
+    el("div", { className: "search" }, topicFind),
+    el("span", {
+      className: "muted",
+      textContent: nav.site === "lc" ? "With all you choose" : "With any you choose",
+    }),
+    chosen.length
+      ? el("button", {
+          className: "link",
+          textContent: "Clear",
+          onclick: () => setTo({ topics: [] }),
+        })
+      : "",
+  );
+  topicChips.replaceChildren(
+    ...nav.topics.map(([name, count, on]) => {
+      const b = el(
+        "button",
+        {
+          className: on ? "on" : "",
+          title: name,
+          onclick: () =>
+            setTo({
+              topics: on ? chosen.filter((t) => t !== name) : [...chosen, name],
+            }),
+        },
+        el("span", { className: "tick", textContent: on ? "✓" : "" }),
+        el("span", { className: "name", textContent: name }),
+        el("span", { className: "muted", textContent: count }),
+      );
+      b.dataset.topic = name;
+      b.setAttribute("aria-pressed", String(on));
+      return b;
+    }),
+    el("p", {
+      className: "muted none",
+      textContent: nav.topics.length
+        ? "No topic matches."
+        : nav.topicsError || "Getting the topics…",
+    }),
+  );
+  showTopics();
+}
+/** Everything is drawn anew; the cursor and the topics' place stay. */
+function keepPlace(draw) {
+  const had = document.activeElement;
+  const { topic } = had?.dataset ?? {};
+  const at = topicMenu.scrollTop;
+  draw();
+  const list = had?.tagName === "SELECT" && had.ariaLabel;
+  const to = list
+    ? app.querySelector(`select[aria-label="${list}"]`)
+    : topic === undefined
+      ? had
+      : [...topicChips.querySelectorAll("button")].find(
+          (b) => b.dataset.topic === topic,
+        );
+  if (to && to !== document.body && to.isConnected) to.focus({ preventScroll: true });
+  topicMenu.scrollTop = at;
+}
+
 const randomButton = () =>
   el("button", {
     textContent: "Random",
@@ -282,9 +413,11 @@ const ready = el("span", {
 const showReady = (n) => (ready.textContent = n ? `next ${n} ready` : "");
 
 function navRow(nav) {
+  // The topics are on their own button; here they would push the search out.
+  const label = nav.choice.topics.length ? nav.label.split(" · ")[0] : nav.label;
   place.replaceChildren(
     el("b", { textContent: `${nav.at || "–"} / ${nav.of}` }),
-    el("span", { className: "muted", textContent: ` · ${nav.label} ` }),
+    el("span", { className: "muted", textContent: ` · ${label} ` }),
     chevron("down"),
   );
   place.title = nav.at ? "The problems of your set" : "This problem is not in your set";
@@ -299,7 +432,7 @@ function navRow(nav) {
     ),
   ];
 }
-function progressRow(nav) {
+function progressRow(nav, back) {
   showReady(nav.ready);
   const bar = el("span", { className: "bar" }, el("span"));
   bar.firstChild.style.width = `${nav.of ? (nav.solved / nav.of) * 100 : 0}%`;
@@ -317,6 +450,7 @@ function progressRow(nav) {
       ? el("span", { className: "ok", textContent: `+${nav.today} today` })
       : "",
     ready,
+    back ? backLink(back) : "",
   );
 }
 
@@ -406,6 +540,13 @@ function loadRow(load, paired) {
 function drawListed() {
   const { rows, now, cut } = listed;
   listRows.replaceChildren(...rowsOf(rows, now));
+  if (!rows.length && listed.nav)
+    listRows.append(
+      el("li", {
+        className: "muted none",
+        textContent: "No problem has these. Choose other ratings or fewer topics.",
+      }),
+    );
   if (cut)
     listRows.append(
       el("li", {
@@ -421,27 +562,34 @@ function showSite(data) {
   document.body.style.fontSize = `${fontSize}px`;
   closeMenu();
   drop.hidden = true;
-  if (before?.site !== site) field.value = "";
+  if (before?.site !== site) {
+    field.value = "";
+    closeTopics();
+  }
   listed = data;
   last = "";
-  const typing = document.activeElement === field;
+  if (nav) drawTopics(nav);
   const wait = `Getting the problems of ${name}… The first time this can take half a minute.`;
   drawListed();
   app.replaceChildren(
     el(
       "header",
       {},
-      siteRow(site, back),
-      nav
-        ? el(
-            "div",
-            { className: "top" },
-            bandOf(nav),
-            randomButton(),
-            el("div", { className: "search" }, field),
-          )
-        : "",
-      nav ? progressRow(nav) : "",
+      el(
+        "div",
+        { className: "top" },
+        siteChoice(site),
+        ...(nav
+          ? [
+              bandOf(nav),
+              randomButton(),
+              el("div", { className: "search" }, field),
+              topicButton,
+              topicMenu,
+            ]
+          : [back ? backLink(back) : ""]),
+      ),
+      nav ? progressRow(nav, back) : "",
     ),
     load ? loadRow(load, data.paired) : "",
     error ? loadRow({ text: error }, true) : "",
@@ -450,19 +598,19 @@ function showSite(data) {
       : "",
     nav ? listRows : "",
   );
-  if (typing) field.focus();
   if (field.value.trim()) ask();
   // To where you left off, but only when the list is a new one.
   else if (before?.site !== site || before.nav?.label !== nav?.label) {
     const row = listRows.querySelector(".now");
-    if (row && row.closest("li").previousElementSibling)
-      row.scrollIntoView({ block: "center" });
+    const first = !row?.closest("li").previousElementSibling;
+    if (!first && topicMenu.hidden) row.scrollIntoView({ block: "center" });
     else scrollTo(0, 0);
   }
 }
 
 function showHome() {
   listed = null;
+  closeTopics();
   app.replaceChildren(
     siteRow(),
     el("p", {
@@ -475,7 +623,10 @@ function showHome() {
 
 let last = "";
 function show(data) {
-  if (listed) field.value = "";
+  if (listed) {
+    field.value = "";
+    closeTopics();
+  }
   listed = null;
   const { title, problem, problems, statement, ends, nav, load, fontSize } = data;
   nowId = problem.id;
@@ -559,8 +710,6 @@ function show(data) {
     );
   // As on Codeforces, the note is below the examples.
   sections(true);
-  // Redrawing must not take the cursor out of the search.
-  const typing = document.activeElement === field;
   const tools = el(
     "span",
     { className: "tools" },
@@ -575,22 +724,29 @@ function show(data) {
     font(-1, "A−", "Smaller text"),
     font(1, "A+", "Larger text"),
   );
-  if (nav) drawMenu(nav);
-  else closeMenu();
+  if (nav) {
+    drawMenu(nav);
+    drawTopics(nav);
+  } else {
+    closeMenu();
+    closeTopics();
+  }
   showRace(data.room);
   app.replaceChildren(
     el(
       "header",
       {},
-      data.sites ? siteRow(problems.length > 1 ? "" : siteId) : "",
       el(
         "div",
         { className: "top" },
+        data.sites ? siteChoice(problems.length > 1 ? "" : siteId) : "",
         ...(nav
           ? [el("span", { className: "trio" }, ...navRow(nav))]
           : [el("span", { className: "title", textContent: title })]),
         nav ? el("div", { className: "search" }, field) : "",
+        nav ? topicButton : "",
         tools,
+        nav ? topicMenu : "",
         nav ? menu : "",
         nav ? drop : "",
       ),
@@ -622,7 +778,6 @@ function show(data) {
     ),
     body,
   );
-  if (typing) field.focus();
   if (last !== title + problem.id) scrollTo(0, 0);
   last = title + problem.id;
 }
@@ -632,10 +787,10 @@ addEventListener("message", ({ data }) => {
   if (data.type === "found") showFound(data);
   else if (data.type === "ready") showReady(data.ready);
   else if (data.type === "race") showRace(data.room);
-  else if (data.type === "site") showSite(data);
+  else if (data.type === "site") keepPlace(() => showSite(data));
   else if (data.type === "home") showHome();
   else {
-    show(data);
+    keepPlace(() => show(data));
     // The menu stays open while a set is chosen, and shows the new one.
     if (!menu.hidden) vscode.postMessage({ type: "search", query: null });
   }

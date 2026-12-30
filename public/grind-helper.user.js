@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Grind helper (jcbnesh.com)
 // @namespace    https://jcbnesh.com/grind
-// @version      2.10.0
+// @version      2.10.1
 // @description  Lets jcbnesh.com/grind read Codeforces, LeetCode and Eolymp problems, run and submit your code, from your own logged-in browser. Your login never leaves this browser.
 // @author       jcbnesh
 // @match        https://jcbnesh.com/grind*
@@ -56,7 +56,7 @@
  */
 (function () {
   "use strict";
-  const VERSION = "2.10.0";
+  const VERSION = "2.10.1";
   const CF = "https://codeforces.com";
   const PENDING = "grind-pending-submit";
   const CODES = "grind-own-codes";
@@ -510,6 +510,13 @@
 
   let heard = (GM_getValue(VERDICT, null) || { at: 0 }).at;
 
+  /** Is this version older than mine? Before 2.10.1 a tab did not say. */
+  function isOlder(v) {
+    const a = String(v || "0").split("."), b = VERSION.split(".");
+    for (let i = 0; i < 3; i++) if (Number(a[i] || 0) !== Number(b[i])) return Number(a[i] || 0) < Number(b[i]);
+    return false;
+  }
+
   function lookForWork() {
     const verdict = GM_getValue(VERDICT, null);
     if (verdict && verdict.at !== heard) {
@@ -520,8 +527,10 @@
     if (!key) return; // VS Code was never used from here
     const now = Date.now();
     const lead = GM_getValue(LEAD, null);
-    if (lead && lead.id !== ME && now - lead.at < 12000) return; // another tab does it
-    if (!lead || lead.id !== ME || now - lead.at > 4000) GM_setValue(LEAD, { id: ME, at: now });
+    // Another tab does it, unless it was opened before an update and runs an older
+    // helper: that one gives way as soon as it sees a new name here.
+    if (lead && lead.id !== ME && now - lead.at < 12000 && !isOlder(lead.v)) return;
+    if (!lead || lead.id !== ME || now - lead.at > 4000) GM_setValue(LEAD, { id: ME, at: now, v: VERSION });
     if (asking || now < restUntil) return;
     asking = true;
     askForWork(key)

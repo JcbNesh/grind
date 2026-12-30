@@ -79,7 +79,14 @@ const runOf = (p) => {
 const FONT = { min: 10, max: 32, usual: 15 };
 /** The statement and the tests each have a size of their own. */
 const fontSize = (name) =>
-  Math.min(FONT.max, Math.max(FONT.min, Number(settings().get(name)) || FONT.usual));
+  Math.min(
+    FONT.max,
+    Math.max(
+      FONT.min,
+      // Right after an update VS Code may not know the newer setting yet.
+      Number(settings().get(name) ?? settings().get("fontSize")) || FONT.usual,
+    ),
+  );
 const changeFont = (name, by) =>
   settings().update(
     name,
@@ -93,7 +100,10 @@ async function splitFont() {
     size !== undefined &&
     settings().inspect("testsFontSize")?.globalValue === undefined
   )
-    await settings().update("testsFontSize", size, vscode.ConfigurationTarget.Global);
+    // Not known before the window is loaded again; then this runs once more.
+    await settings()
+      .update("testsFontSize", size, vscode.ConfigurationTarget.Global)
+      .then(undefined, () => {});
 }
 
 const testsOf = (p) => [
@@ -238,7 +248,7 @@ async function fromPage(site, id, live) {
   } catch (e) {
     if (message(e) !== "Unknown work.") throw e;
     throw new Error(
-      `This needs Grind helper ${LOAD_HELPER} or newer. Update it, then reload the Grind tab.`,
+      `This needs Grind helper ${LOAD_HELPER} or newer. Update it, then reload every open Grind tab.`,
     );
   }
 }

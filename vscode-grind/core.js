@@ -375,8 +375,71 @@ export function readList(list) {
     set: ids(list.set),
     /** Solved on the day it came, and that day. */
     today: { day: dayOf(), ids: ids(list.today) },
+    /** When it was fetched, in ms. */
+    at: Date.now(),
   };
 }
+
+/** Where the site has every problem, for anyone; the set each site begins with. */
+const SOURCES = {
+  cf: { url: "https://jcbnesh.com/api/grind/problems", first: { from: 800, to: 900 } },
+  lc: { url: "https://jcbnesh.com/api/lc/problems", first: { level: "" } },
+  eo: { url: "https://jcbnesh.com/api/eo/problems", first: { from: 100, to: 700 } },
+};
+
+/**
+ * A site's list without the page. What only the page knows stays from `old`, the list
+ * that was here: your ticks and the set you chose. Throws when nothing useful came.
+ */
+export function listOf(site, problems, old = null) {
+  const rows = Array.isArray(problems) ? problems : [];
+  const solved = new Set((old?.all ?? []).filter((r) => r[4]).map((r) => r[0]));
+  const tick = (id) => (solved.has(id) ? 1 : 0);
+  // In the order of the page: easiest first, then what most people solved.
+  const all =
+    site === "lc"
+      ? rows
+          .filter((p) => !p.paid)
+          .sort(
+            (a, b) =>
+              DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty) ||
+              b.acRate - a.acRate,
+          )
+          .map((p) => [p.slug, p.id, p.title, p.difficulty, tick(p.slug)])
+      : rows
+          .toSorted((a, b) => a.rating - b.rating || b.solvedCount - a.solvedCount)
+          .map((p) => [
+            p.id,
+            site === "eo" ? p.index : p.id,
+            p.name,
+            p.rating || "",
+            tick(p.id),
+          ]);
+  const list = readList({ site, label: old?.label, all, set: old?.set });
+  if (!list) throw new Error("The list of problems came back empty. Try again.");
+  if (old?.today) list.today = old.today;
+  const { first } = SOURCES[site];
+  if (!list.set.length) return chooseSet(list, first);
+  // New problems belong in it too; a set by topic can only be made on the page.
+  if (site === "lc")
+    return [...DIFFICULTIES, "All difficulties"].includes(list.label)
+      ? chooseSet(list, { level: list.label })
+      : list;
+  const [, from, to = from] = /^(\d+)(?:–(\d+))?$/.exec(list.label) ?? [];
+  return from ? chooseSet(list, { from, to }) : list;
+}
+
+export async function fetchProblems(site, get = fetch) {
+  const r = await get(SOURCES[site].url, { signal: AbortSignal.timeout(90_000) }).catch(
+    () => null,
+  );
+  if (!r?.ok)
+    throw new Error(
+      "The list of problems did not come. Check your internet and try again.",
+    );
+  return r.json();
+}
+
 export const dayOf = (at = new Date()) =>
   [at.getFullYear(), at.getMonth() + 1, at.getDate()].join("-");
 
@@ -394,6 +457,12 @@ export async function loadList(dir, site = "cf") {
   const key = `${file}|${at.mtimeMs}|${at.size}`;
   if (lastList.key !== key) lastList = { key, list: await readJson(file) };
   return lastList.list;
+}
+
+/** The problems that have a file in this folder. */
+export async function problemsIn(dir) {
+  const problems = (await readJson(setFile(dir)))?.problems;
+  return Array.isArray(problems) ? problems : [];
 }
 
 /** What is solved of the list: as the page knew it, and since then here. */
@@ -465,7 +534,7 @@ export function chooseSet(list, { from, to, level }) {
 export function searchList(
   list,
   query,
-  { from = "", solved = new Set(), max = 40 } = {},
+  { from = "", solved = new Set(), max = 40, back = 2 } = {},
 ) {
   const q = String(query ?? "")
     .trim()
@@ -482,7 +551,7 @@ export function searchList(
       .map(([, r]) => r);
   } else {
     const byId = new Map(list.all.map((r) => [r[0], r]));
-    const at = Math.max(0, list.set.indexOf(from) - 2);
+    const at = Math.max(0, list.set.indexOf(from) - back);
     rows = list.set.slice(at, at + max).map((id) => byId.get(id));
   }
   return rows.slice(0, max).map(([id, number, name, level, done]) => ({

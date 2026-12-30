@@ -2,7 +2,7 @@
   "name": "grind-codeforces-leetcode",
   "displayName": "Grind for Codeforces, LeetCode & Eolymp",
   "description": "Solve Codeforces, LeetCode and Eolymp problems, contests and rooms from jcbnesh.com/grind in VS Code: statement, tests and submit.",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "publisher": "jcbnesh",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -78,6 +78,21 @@
       ]
     },
     "commands": [
+      {
+        "command": "grind.codeforces",
+        "title": "Codeforces problems",
+        "category": "Grind"
+      },
+      {
+        "command": "grind.leetcode",
+        "title": "LeetCode problems",
+        "category": "Grind"
+      },
+      {
+        "command": "grind.eolymp",
+        "title": "Eolymp problems",
+        "category": "Grind"
+      },
       {
         "command": "grind.run",
         "title": "Run tests",

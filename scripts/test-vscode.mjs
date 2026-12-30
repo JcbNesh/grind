@@ -30,15 +30,18 @@ import {
   countdown,
   createSet,
   extsOf,
+  fetchProblems,
   findProblem,
   isReady,
   leetcodeLang,
   levelsOf,
   limitMs,
+  listOf,
   loadList,
   markSolved,
   placeIn,
   problemOfList,
+  problemsIn,
   randomOf,
   readList,
   readSet,
@@ -245,6 +248,71 @@ test("a practice set: walked through and searched, a file only for what is picke
       solved: false,
     },
   );
+});
+
+test("a site's list without the page: the page's order, your ticks and set stay", async () => {
+  const cf = (id, rating, solvedCount) => ({ id, name: `N${id}`, rating, solvedCount });
+  const now = [
+    cf("4A", 800, 10),
+    cf("71A", 800, 90),
+    cf("1B", 1600, 5),
+    cf("9A", 900, 1),
+  ];
+  const first = listOf("cf", now);
+  assert.deepEqual([first.label, first.set], ["800–900", ["71A", "4A", "9A"]]);
+  assert.deepEqual(first.all[0], ["71A", "71A", "N71A", "800", 0]);
+  assert.ok(Date.now() - first.at < 5000);
+  assert.equal(now[0].id, "4A", "what came is left as it was");
+
+  const old = readList({
+    site: "cf",
+    label: "1600",
+    set: ["1B"],
+    all: [
+      ["1B", "1B", "N1B", 1600, 1],
+      ["4A", "4A", "N4A", 800, 1],
+    ],
+    today: ["4A"],
+  });
+  const again = listOf("cf", [...now, cf("2C", 1600, 99)], old);
+  assert.deepEqual([again.label, again.set], ["1600", ["2C", "1B"]], "new ones join");
+  assert.deepEqual([...solvedOf(again)].sort(), ["1B", "4A"]);
+  assert.deepEqual(again.today.ids, ["4A"]);
+  const topic = listOf("cf", now, {
+    ...old,
+    label: "800–1600 · math",
+    set: ["1B", "4A"],
+  });
+  assert.deepEqual([topic.label, topic.set], ["800–1600 · math", ["1B", "4A"]]);
+
+  const lc = (slug, id, difficulty, acRate, paid = false) => ({
+    ...{ slug, id, title: slug, difficulty, acRate, paid },
+  });
+  const easy = [
+    lc("c", "3", "Hard", 9),
+    lc("a", "1", "Easy", 1),
+    lc("b", "2", "Easy", 5),
+  ];
+  const leet = listOf("lc", [...easy, lc("d", "4", "Easy", 9, true)]);
+  assert.deepEqual([leet.label, leet.set], ["All difficulties", ["b", "a", "c"]]);
+  const hard = listOf("lc", easy, chooseSet(leet, { level: "Hard" }));
+  assert.deepEqual([hard.label, hard.set], ["Hard", ["c"]]);
+
+  const eo = { id: "eo66629", index: "12336", name: "X", rating: 300, solvedCount: 1 };
+  assert.deepEqual(listOf("eo", [eo]).all, [["eo66629", "12336", "X", "300", 0]]);
+  assert.throws(() => listOf("cf", { error: "x" }), /came back empty/);
+
+  const answer = (ok) => async (url) => ({ ok, json: async () => url });
+  assert.equal(
+    await fetchProblems("lc", answer(true)),
+    "https://jcbnesh.com/api/lc/problems",
+  );
+  await assert.rejects(fetchProblems("lc", answer(false)), /did not come/);
+  await assert.rejects(
+    fetchProblems("eo", () => Promise.reject(new Error("offline"))),
+    /Check your internet/,
+  );
+  assert.deepEqual(await problemsIn(path.join(root, "nothing here")), []);
 });
 
 test("the shared practice folder is split, and nothing is lost", async () => {

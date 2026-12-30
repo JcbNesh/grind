@@ -65,6 +65,31 @@ function tick() {
 }
 setInterval(tick, 1000);
 
+/* The three sites: each opens the list of its problems, here in the panel. */
+const SITES = { cf: "Codeforces", lc: "LeetCode", eo: "Eolymp" };
+function siteRow(now, back) {
+  const row = el("nav", { className: "sites", ariaLabel: "Problems of a site" });
+  for (const [site, textContent] of Object.entries(SITES)) {
+    const b = el("button", {
+      textContent,
+      title: `Problems of ${textContent}`,
+      className: site === now ? "on" : "",
+      onclick: () => vscode.postMessage({ type: "site", site }),
+    });
+    if (site === now) b.setAttribute("aria-current", "true");
+    row.append(b);
+  }
+  if (back)
+    row.append(
+      el("button", {
+        className: "link back",
+        textContent: `Back to ${back}`,
+        onclick: () => vscode.postMessage({ type: "site", site: "" }),
+      }),
+    );
+  return row;
+}
+
 /* The set you chose: one back, one on, the whole of it in a menu, and a search. */
 const field = el("input", {
   type: "search",
@@ -77,12 +102,17 @@ const field = el("input", {
 const found = el("ul", { className: "rows" });
 const drop = el("div", { className: "drop", hidden: true }, found);
 let marked = 0;
+/** A site's list is on screen: the search works in it, without a box of its own. */
+let listed = null;
+const listRows = el("ul", { className: "rows" });
+const rowsNow = () => (listed ? listRows : found);
 const ask = () => {
+  if (listed && !field.value.trim()) return drawListed();
   if (field.value.trim()) vscode.postMessage({ type: "search", query: field.value });
   else drop.hidden = true;
 };
 function mark(to) {
-  const rows = [...found.querySelectorAll("button")];
+  const rows = [...rowsNow().querySelectorAll("button")];
   if (!rows.length) return;
   marked = Math.min(rows.length - 1, Math.max(0, to));
   for (const [i, b] of rows.entries()) b.classList.toggle("on", i === marked);
@@ -112,7 +142,7 @@ const rowsOf = (rows, now) =>
         el("span", { className: "name", textContent: r.name }),
         el("span", {
           className: "level",
-          textContent: r.outside ? `${r.level} · not in set` : r.level,
+          textContent: r.outside && !listed ? `${r.level} · not in set` : r.level,
         }),
       ),
     ),
@@ -124,13 +154,13 @@ function showFound({ query, rows }) {
     inMenu.querySelector(".now")?.scrollIntoView({ block: "center" });
     return;
   }
-  if (query !== field.value || document.activeElement !== field) return;
-  found.replaceChildren(...rowsOf(rows));
+  if (query !== field.value || (!listed && document.activeElement !== field)) return;
+  rowsNow().replaceChildren(...rowsOf(rows));
   if (!rows.length)
-    found.append(
+    rowsNow().append(
       el("li", { className: "muted none", textContent: "No problem matches." }),
     );
-  drop.hidden = false;
+  drop.hidden = Boolean(listed);
   mark(0);
 }
 field.oninput = ask;
@@ -138,10 +168,10 @@ field.onfocus = ask;
 field.onkeydown = (e) => {
   if (e.key === "Escape")
     return field.value ? ((field.value = ""), ask()) : field.blur();
-  if (drop.hidden) return;
+  if (drop.hidden && !(listed && field.value.trim())) return;
   if (e.key === "ArrowDown") mark(marked + 1);
   else if (e.key === "ArrowUp") mark(marked - 1);
-  else if (e.key === "Enter") found.querySelectorAll("button")[marked]?.click();
+  else if (e.key === "Enter") rowsNow().querySelectorAll("button")[marked]?.click();
   else return;
   e.preventDefault();
 };
@@ -180,7 +210,8 @@ const pickList = (ariaLabel, values, value, onchange) => {
     s.append(el("option", { value: v, textContent: v, selected: String(v) === value }));
   return s;
 };
-function drawMenu(nav) {
+/** Which problems: ratings, or a LeetCode difficulty. */
+function bandOf(nav) {
   const setTo = (more) => vscode.postMessage({ type: "set", ...more });
   let band;
   if (nav.site === "lc") {
@@ -203,25 +234,30 @@ function drawMenu(nav) {
     const go = () => setTo({ from: from.value, to: to.value });
     band = el("div", { className: "levels" }, "Rating", from, "–", to);
   }
+  return band;
+}
+const randomButton = () =>
+  el("button", {
+    textContent: "Random",
+    title: "Any problem of the set you have not solved",
+    onclick: () => {
+      closeMenu();
+      vscode.postMessage({ type: "step", way: "random" });
+    },
+  });
+function drawMenu(nav) {
   const skip = el("input", {
     type: "checkbox",
     checked: nav.skip,
     onchange: (e) => vscode.postMessage({ type: "skip", on: e.target.checked }),
   });
   menuHead.replaceChildren(
-    band,
+    bandOf(nav),
     el(
       "div",
       { className: "levels" },
       el("label", {}, skip, " Next skips solved ones"),
-      el("button", {
-        textContent: "Random",
-        title: "Any problem of the set you have not solved",
-        onclick: () => {
-          closeMenu();
-          vscode.postMessage({ type: "step", way: "random" });
-        },
-      }),
+      randomButton(),
     ),
   );
 }
@@ -339,13 +375,20 @@ const LANGUAGES = {
 };
 
 /** What the loading does, and what to do when it failed. */
-function loadRow(load) {
+function loadRow(load, paired) {
   if (load.busy)
     return el("p", { className: "muted", role: "status", textContent: load.text });
   return el(
     "div",
     { className: "failed", role: "alert" },
     el("p", { textContent: load.text }),
+    !paired && /^No Grind tab/.test(load.text)
+      ? el("p", {
+          className: "muted",
+          textContent:
+            "The first time, press VS Code above a problem there, so that Chrome and VS Code know each other.",
+        })
+      : "",
     el("button", {
       textContent: "Try again",
       onclick: () => vscode.postMessage({ type: "reload" }),
@@ -359,14 +402,88 @@ function loadRow(load) {
   );
 }
 
+/** A site's list, whole again: when it arrives, and when the search is emptied. */
+function drawListed() {
+  const { rows, now, cut } = listed;
+  listRows.replaceChildren(...rowsOf(rows, now));
+  if (cut)
+    listRows.append(
+      el("li", {
+        className: "muted none",
+        textContent: "There are more. Search, or choose fewer above.",
+      }),
+    );
+}
+function showSite(data) {
+  const { site, nav, busy, error, load, fontSize, back } = data;
+  const before = listed;
+  const name = SITES[site];
+  document.body.style.fontSize = `${fontSize}px`;
+  closeMenu();
+  drop.hidden = true;
+  if (before?.site !== site) field.value = "";
+  listed = data;
+  last = "";
+  const typing = document.activeElement === field;
+  const wait = `Getting the problems of ${name}… The first time this can take half a minute.`;
+  drawListed();
+  app.replaceChildren(
+    el(
+      "header",
+      {},
+      siteRow(site, back),
+      nav
+        ? el(
+            "div",
+            { className: "top" },
+            bandOf(nav),
+            randomButton(),
+            el("div", { className: "search" }, field),
+          )
+        : "",
+      nav ? progressRow(nav) : "",
+    ),
+    load ? loadRow(load, data.paired) : "",
+    error ? loadRow({ text: error }, true) : "",
+    busy && !nav
+      ? el("p", { className: "muted", role: "status", textContent: wait })
+      : "",
+    nav ? listRows : "",
+  );
+  if (typing) field.focus();
+  if (field.value.trim()) ask();
+  // To where you left off, but only when the list is a new one.
+  else if (before?.site !== site || before.nav?.label !== nav?.label) {
+    const row = listRows.querySelector(".now");
+    if (row && row.closest("li").previousElementSibling)
+      row.scrollIntoView({ block: "center" });
+    else scrollTo(0, 0);
+  }
+}
+
+function showHome() {
+  listed = null;
+  app.replaceChildren(
+    siteRow(),
+    el("p", {
+      className: "muted",
+      textContent:
+        "Choose a site to see its problems. Contests and rooms open from jcbnesh.com/grind, with the VS Code button there.",
+    }),
+  );
+}
+
 let last = "";
 function show(data) {
+  if (listed) field.value = "";
+  listed = null;
   const { title, problem, problems, statement, ends, nav, load, fontSize } = data;
   nowId = problem.id;
   document.body.style.fontSize = `${fontSize}px`;
   until = ends;
   tick();
-  const site = { lc: "LeetCode", eo: "Eolymp" }[problem.site] ?? "Codeforces";
+  const siteId = problem.site ?? "cf";
+  const site = SITES[siteId];
   const oneRound = problems.every(
     (p) => p.contestId && p.contestId === problems[0].contestId,
   );
@@ -465,6 +582,7 @@ function show(data) {
     el(
       "header",
       {},
+      data.sites ? siteRow(problems.length > 1 ? "" : siteId) : "",
       el(
         "div",
         { className: "top" },
@@ -480,7 +598,7 @@ function show(data) {
       problems.length > 1 ? tabs : "",
     ),
     data.room ? raceBox : "",
-    load ? loadRow(load) : "",
+    load ? loadRow(load, data.paired) : "",
     el(
       "h1",
       {},
@@ -509,17 +627,13 @@ function show(data) {
   last = title + problem.id;
 }
 
-app.replaceChildren(
-  el("p", {
-    className: "muted",
-    textContent:
-      "No problem is open. On jcbnesh.com/grind, open a problem, contest or room and press VS Code.",
-  }),
-);
+showHome();
 addEventListener("message", ({ data }) => {
   if (data.type === "found") showFound(data);
   else if (data.type === "ready") showReady(data.ready);
   else if (data.type === "race") showRace(data.room);
+  else if (data.type === "site") showSite(data);
+  else if (data.type === "home") showHome();
   else {
     show(data);
     // The menu stays open while a set is chosen, and shows the new one.

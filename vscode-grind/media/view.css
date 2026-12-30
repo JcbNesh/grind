@@ -117,6 +117,39 @@ pre {
 header {
   margin-bottom: 16px;
 }
+/* The three sites; each opens the list of its problems. */
+.sites {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+/* One row, also in a narrow panel. */
+.sites button:not(.back) {
+  flex: 1 1 0;
+  padding: 3px 4px;
+  font-size: 0.87em;
+  white-space: nowrap;
+}
+.sites .on {
+  color: var(--green);
+  border-color: var(--green);
+}
+.sites .back {
+  flex: 1 0 100%;
+  overflow: hidden;
+  font-size: 0.87em;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.top > .levels {
+  font-size: 0.87em;
+}
+.top > .levels button {
+  padding: 3px 9px;
+}
 .top {
   position: relative;
   display: flex;

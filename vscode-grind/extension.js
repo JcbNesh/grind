@@ -27,17 +27,20 @@ import {
   createSet,
   dayOf,
   extsOf,
+  fetchProblems,
   findChrome,
   findProblem,
   isReady,
   langOf,
   leetcodeLang,
   levelsOf,
+  listOf,
   loadHead,
   loadList,
   markSolved,
   placeIn,
   problemOfList,
+  problemsIn,
   randomOf,
   readList,
   readSet,
@@ -130,14 +133,124 @@ const readyAhead = (p) =>
 
 /** Another set, chosen here: ratings, or a LeetCode difficulty. */
 async function changeSet(choice) {
-  const p = shown;
+  const p = front();
   if (!p?.list) return;
   const list = chooseSet(p.list, choice);
   if (!list.set.length) return;
   await saveList(p.dir, list);
+  if (p === browse) {
+    browse.list = list;
+    return draw();
+  }
   await reload();
   prepareAhead();
 }
+
+/* ---------- a site's problems, without the page ---------- */
+
+/**
+ * The buttons Codeforces, LeetCode and Eolymp: that site's practice problems instead of
+ * the statement, until one is picked. The list needs no browser; a statement does. It
+ * has the shape of an open problem, so searching, choosing and picking work on both.
+ */
+let browse = null;
+const front = () => browse ?? shown;
+/** So old may a list be before a newer one is fetched, in the background. */
+const LIST_AGE = 24 * 3600_000;
+
+async function openSite(site) {
+  if (!Object.hasOwn(PRACTICE, site)) return;
+  await vscode.commands.executeCommand("grind.problem.focus");
+  const root = settings().get("folder") || (await chooseFolder());
+  if (!root) return;
+  await settled;
+  if (leaving) return;
+  const dir = path.join(root, PRACTICE[site]);
+  const b = {
+    dir,
+    // Not a file: only what this list goes by.
+    file: path.join(dir, "-"),
+    problem: { site, id: "" },
+    problems: await problemsIn(dir),
+    list: await loadList(dir, site),
+    busy: false,
+    error: "",
+  };
+  b.done = b.list ? solvedOf(b.list, b.problems) : new Set();
+  loads.delete(keyOf(b));
+  browse = b;
+  // A Grind tab needs a few seconds to find this window.
+  leetcode.listen().catch(() => {});
+  draw();
+  if (!b.list || !(Date.now() - b.list.at < LIST_AGE)) await freshList(b);
+}
+
+async function freshList(b) {
+  if (b.busy) return;
+  const { site } = b.problem;
+  Object.assign(b, { busy: true, error: "" });
+  if (b === browse) draw();
+  try {
+    const problems = await fetchProblems(site);
+    // The page may have sent one, or you chose another set, in the meantime.
+    b.list = listOf(site, problems, await loadList(b.dir, site));
+    b.done = solvedOf(b.list, b.problems);
+    await saveList(b.dir, b.list);
+  } catch (e) {
+    // An older list is still good.
+    if (!b.list) b.error = message(e);
+  } finally {
+    b.busy = false;
+  }
+  if (b === browse) draw();
+}
+
+/** Back to the problem that was open. */
+async function closeSite() {
+  browse = null;
+  draw();
+  // Its set may have been changed in the list.
+  await reload();
+}
+
+const ROWS = 1000;
+/** Where to go on in a set: its first problem that is not solved. */
+const firstLeft = (b) => placeIn(b.list, "", { solved: b.done, skip: true }).next;
+function drawSite() {
+  const { list, done, problem, busy, error } = browse;
+  const now = list ? firstLeft(browse) : "";
+  const rows = list
+    ? searchList(list, "", { from: now, solved: done, max: ROWS, back: 200 })
+    : [];
+  problemView.post({
+    type: "site",
+    site: problem.site,
+    back: shown
+      ? `${shown.problem.number ?? shown.problem.id}. ${shown.problem.name}`
+      : "",
+    nav: list && {
+      ...placeIn(list, "", { solved: done }),
+      site: list.site,
+      levels: levelsOf(list),
+      skip: skipsSolved(),
+      today: 0,
+      ready: 0,
+    },
+    now,
+    rows,
+    cut: Boolean(list && rows.length < list.set.length),
+    busy,
+    error,
+    load: loads.get(keyOf(browse)) ?? null,
+    paired: isPaired(),
+    fontSize: fontSize("fontSize"),
+  });
+}
+/** Chrome got this window's key: something was opened from the page before. */
+const isPaired = () =>
+  Boolean(
+    context.globalState.get("language") ?? context.globalState.get("language-lc"),
+  );
 
 /* ---------- what is on screen ---------- */
 
@@ -182,7 +295,13 @@ const testsOf = (p) => [
 ];
 
 function draw() {
-  if (!shown) return;
+  if (browse) drawSite();
+  else if (shown) drawProblem();
+  else problemView.post({ type: "home" });
+  drawTests();
+}
+
+function drawProblem() {
   const { problem, problems, single, statement, title, ends } = shown;
   problemView.post({
     title,
@@ -194,10 +313,12 @@ function draw() {
     // Eolymp has its statements in several languages.
     languages: isEo(shown) ? (statement?.languages ?? []) : [],
     room: shown.room ? { code: shown.room, ...race } : null,
+    // Not while a round or race is on.
+    sites: single || (ends < Date.now() && (!shown.room || race.over)),
     load: loads.get(keyOf(shown)) ?? null,
+    paired: isPaired(),
     fontSize: fontSize("fontSize"),
   });
-  drawTests();
 }
 
 function drawTests() {
@@ -264,6 +385,8 @@ async function follow(editor) {
   if (now && now.document.uri.toString() !== uri.toString()) return;
   vscode.commands.executeCommand("setContext", "grind.isProblem", Boolean(found));
   if (!found) return;
+  // Another problem was opened: the list has done its work.
+  if (!shown || keyOf(shown) !== keyOf(found)) browse = null;
   shown = found;
   // From now on a Grind tab can find this window.
   leetcode.listen().catch(() => {});
@@ -512,16 +635,19 @@ const readRows = (rows) =>
 
 /** The button: the problem on screen again, or the one that could not be opened. */
 async function loadAgain() {
-  if (!shown) return;
-  const { id } = loads.get(keyOf(shown)) ?? {};
-  return id ? pick(id) : load(shown);
+  const p = front();
+  if (!p) return;
+  const { id } = loads.get(keyOf(p)) ?? {};
+  if (id) return pick(id);
+  return p === browse ? freshList(p) : load(p);
 }
 
 /** No Grind tab is open: opens one, and asks it. */
 async function openGrind() {
-  if (!shown) return;
-  const { id = shown.problem.id } = loads.get(keyOf(shown)) ?? {};
-  const url = `https://jcbnesh.com/grind/solve?site=${shown.problem.site ?? "cf"}&p=${id}`;
+  const p = front();
+  if (!p) return;
+  const { id = p.problem.id } = loads.get(keyOf(p)) ?? {};
+  const url = `https://jcbnesh.com/grind/solve?site=${siteOf(p)}&p=${id}`;
   const chrome = findChrome(settings().get("browser"));
   if (chrome) spawn(chrome, [url], { detached: true, stdio: "ignore" }).unref();
   else await vscode.env.openExternal(vscode.Uri.parse(url, true));
@@ -540,8 +666,9 @@ const languageFor = (p) =>
 /** Opens a problem of the practice list. Its file is made now, not before. */
 let picking = false;
 async function pick(id) {
-  const from = shown;
+  const from = front();
   if (!from?.list || !id || picking) return;
+  const listed = from === browse;
   picking = true;
   const at = keyOf(from);
   try {
@@ -564,6 +691,12 @@ async function pick(id) {
       file = made.file;
     }
     loads.delete(at);
+    if (listed) {
+      if (browse === from) browse = null;
+      draw();
+      const near = isOpen(from.dir) || (shown && samePath(shown.dir, from.dir));
+      return await (near ? openProblem(file) : showFolder(from.dir, file));
+    }
     // As a preview: going past problems does not leave a row of tabs behind.
     await vscode.window.showTextDocument(vscode.Uri.file(file), {
       preview: true,
@@ -572,19 +705,21 @@ async function pick(id) {
     await follow(vscode.window.activeTextEditor);
   } catch (e) {
     loads.set(at, { busy: false, text: message(e), id });
-    if (shown) draw();
+    draw();
   } finally {
     picking = false;
   }
 }
 /** On to the next one, back, or to any that is not solved. */
 const step = (way) => () => {
-  if (!shown) return undefined;
-  const { list, problem, problems, done, dir } = shown;
+  const p = front();
+  if (!p) return undefined;
+  const { list, problem, problems, done, dir } = p;
   if (list) {
     if (way === "random") return pick(randomOf(list, problem.id, done));
     return pick(placeIn(list, problem.id, { solved: done, skip: skipsSolved() })[way]);
   }
+  if (p === browse) return undefined;
   const at = problems.findIndex((x) => x.id === problem.id);
   const id = way === "next" ? nextOf(shown) : problems[at - 1]?.id;
   const to = problems.find((x) => x.id === id);
@@ -595,13 +730,14 @@ const openFile = (file) =>
 
 /** What is typed, or with `query` null the set itself from this problem on. */
 function search(query) {
-  if (!shown?.list) return;
+  const p = front();
+  if (!p?.list) return;
   problemView.send({
     type: "found",
     query,
-    rows: searchList(shown.list, query ?? "", {
-      from: shown.problem.id,
-      solved: shown.done,
+    rows: searchList(p.list, query ?? "", {
+      from: p.problem.id,
+      solved: p.done,
       max: query === null ? 200 : 40,
     }),
   });
@@ -1242,6 +1378,7 @@ export function activate(ctx) {
       if (m.type === "step" && ["next", "previous", "random"].includes(m.way))
         return step(m.way)();
       if (m.type === "set") return changeSet(m);
+      if (m.type === "site") return m.site ? openSite(String(m.site)) : closeSite();
       if (m.type === "language") return readIn(String(m.value));
       if (m.type === "skip") {
         await context.globalState.update("skip-solved", m.on === true);
@@ -1297,6 +1434,13 @@ export function activate(ctx) {
     vscode.commands.registerCommand("grind.next", guard(step("next"))),
     vscode.commands.registerCommand("grind.previous", guard(step("previous"))),
     vscode.commands.registerCommand("grind.random", guard(step("random"))),
+    ...Object.entries({ codeforces: "cf", leetcode: "lc", eolymp: "eo" }).map(
+      ([name, site]) =>
+        vscode.commands.registerCommand(
+          `grind.${name}`,
+          guard(() => openSite(site)),
+        ),
+    ),
     vscode.window.registerFileDecorationProvider(ticks),
     { dispose: () => [aheadTimer, raceTimer].forEach(clearTimeout) },
     vscode.commands.registerCommand("grind.reload", guard(loadAgain)),
@@ -1338,7 +1482,9 @@ export function activate(ctx) {
       shown,
       run: shown && runOf(shown),
       load: shown && loads.get(keyOf(shown)),
+      browse,
     }),
+    openSite,
     run,
     submit,
     pick,
